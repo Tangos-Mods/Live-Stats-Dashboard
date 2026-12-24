@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Pankraz01 (Tango). GPL-3.0, see LICENSE.txt. Source: https://github.com/Tangos-Mods/Live-Stats-Dashboard
 if DBF == nil then
   local function try(f) local ok, v = pcall(f) if ok then return v end return nil end
   local function add(t, k, v) t[k] = (t[k] or 0) + v end
@@ -19,7 +20,24 @@ if DBF == nil then
   for g in string.gmatch("31756,3074,3070,31755,3174,3192,3199,3202,3091,3203,3170,13808,5475,5969,5472,5960,5959,5605,55962,5615,5947,5954,55945,31772,5470,5570,31767,5606,152332,152359,152730,152731,152333,152353,152358,152383,152686,152795,152797,152793,152794", "%d+") do burners[tonumber(g)] = true end
   local services = table.pack()
   for g in string.gmatch("2671,2677,2679,2680,2683,31757,2684,2678,30724,2681,2685,2686,6706,16201,6710,37133,37132,16200,16202,30733,6709,6707,6708,55955,55956,152719,151674,151675,151676,151677,155933", "%d+") do services[tonumber(g)] = true end
+  local events = table.pack()
+  for g, v in string.gmatch("23870=100,24200=50,24207=50,24161=100,30988=100,30989=100,87503=100,87504=50,87505=50,95030=100,30811=25,144989=100,145098=75,144996=100,145114=100,179435=100", "(%d+)=(%d+)") do events[tonumber(g)] = 1 - tonumber(v) / 100 end
   local cache = table.pack()
+
+  -- full rate including boosts, but without what an incident takes away for a while: illness, unrest, fire, danger nearby
+  local function percent(e) return (try(function() return tonumber((string.match(e.ProductivityIncrease, "%d+"))) end) or 0) / 100 end
+  local function boost(f)
+    local up, part, rest = 1 + (try(function() return f.ProductivityUpgrade end) or 0), 1, 1
+    for _, e in pairs(try(function() return f:GetProductivityUpgradeList(true) end) or table.pack()) do
+      local left = try(function() return events[e.Guid] end)
+      if left then part = part * left else rest = rest * (1 - percent(e)) end
+    end
+    if part > 0 then return up / part end
+    -- nothing is left of the boosts, so add them up the way the game's own tooltip lists them; lasting losses stay in
+    up = 1 + (try(function() return f.BoostedModuleProductivity end) or 0)
+    for _, e in pairs(try(function() return f:GetProductivityUpgradeList(false) end) or table.pack()) do up = up + percent(e) end
+    return up * rest
+  end
 
   -- factories: only those of the area, count: houses per type; both are looked up if they are not given
   DBC = function(area, factories, count)
@@ -35,8 +53,8 @@ if DBF == nil then
         local f = o.Factory
         local base = 60000 / f.CycleTime
         local cur, avg, max = base * f.CurrentProductivity, base * f.Productivity, 0
-        -- "possible" is the full rate including boosts, also for paused or understaffed buildings
-        max = base * (1 + (try(function() return f.ProductivityUpgrade end) or 0))
+        -- "possible" is the full rate including boosts, also for paused, understaffed or ill buildings
+        max = base * boost(f)
         if f.RelativeCycleTime > 0 then max = math.max(max, 60000 / f.RelativeCycleTime) end
         if try(function() return o.Pausable.IsPaused end) == true then cur = 0 avg = 0 end
         for _, p in pairs(Static.Factory.GetOutputs(o.GUID)) do
@@ -49,9 +67,10 @@ if DBF == nil then
         end
         local fuel = burners[o.GUID] and try(function() return f.FuelDurationPerTon end) or 0
         if fuel > 0 then
-          local burn = 60000 / fuel
-          add(c.con, 2085, burn * math.min(1, cur / max)) add(c.conMax, 2085, burn)
-          add(c.flow, 2085, -burn * math.min(1, avg / max))
+          -- coal burns by time, not by output: compare with the rate that is possible right now, incidents included
+          local burn, rate = 60000 / fuel, base * (1 + (try(function() return f.ProductivityUpgrade end) or 0))
+          add(c.conMax, 2085, burn)
+          if rate > 0 then add(c.con, 2085, burn * math.min(1, cur / rate)) add(c.flow, 2085, -burn * math.min(1, avg / rate)) end
         end
       end)
     end

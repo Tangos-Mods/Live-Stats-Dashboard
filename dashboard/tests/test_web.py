@@ -59,7 +59,7 @@ class WebTest(unittest.TestCase):
                 for good in state["island"]["goods"]:
                     self.assertEqual(set(good), GOOD)
                     self.assertLessEqual(len(good["spark"]), 30)
-        for span in ("1h", "4h", "all"):
+        for span in ("15m", "30m", "1h", "4h", "all"):
             answer = self.get(f"/api/good?island=8644&good=2137&range={span}", "live")
             curve = answer["curve"]
             self.assertEqual({len(curve[k]) for k in ("prod", "cons", "imports")}, {len(curve["t"])})
@@ -123,6 +123,11 @@ class WebTest(unittest.TestCase):
         self.assertNotIn("Wird gebraucht für", text)                    # nothing here is made from bread
         self.assertIn("Wird gebraucht für", self.page("live", "#good=2069")[0])
         self.assertRegex(self.page("small", "#good=2137")[0], r" 0 200 400 .*Platz 475")
+        text, body = self.page("live", "#good=2137&range=15m")
+        self.assertRegex(body, r'aria-pressed="true"[^>]*>15 Minuten<')
+        for wanted in ("30 Minuten", "vor 15 min", "vor 5 min", "jetzt"):
+            self.assertIn(wanted, text)
+        self.assertEqual(body.count('class="chart"'), 2)
         text, _ = self.page("nohistory", "#good=2137&range=all")
         self.assertEqual(text.count("Noch kein Verlauf"), 2)
         self.assertNotRegex(text, r"NaN|undefined|Infinity")

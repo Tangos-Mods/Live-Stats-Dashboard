@@ -54,6 +54,8 @@ python tools/build.py 1.0.0               # build the ZIP into dist/
 cd dashboard && python -m unittest discover -s tests
 ```
 
+The first part of the Lua file in `mod` is `src/calc.lua` from [QOL Stats](https://github.com/Tangos-Mods/QOL-Stats), with the number tables filled in by the functions in its `src/build.py` and with WBF and WBC renamed to DBF and DBC. The rest is written by hand.
+
 Tests that need the game or recorded savegames are skipped if those are missing.
 
 ## See also
@@ -62,7 +64,7 @@ Tests that need the game or recorded savegames are skipped if those are missing.
 
 ## Licence
 
-[GPL-3.0](LICENSE), copyright (c) 2026 Pankraz01 (Tango). You may use, change and share it. Whoever shares a changed version has to provide its source code under the same licence.
+[GPL-3.0](LICENSE), copyright (c) 2026 Pankraz01 (Tango). You may use, change and share it. Whoever shares it, changed or not, has to do so under the same licence and make the source code available.
 
 The download also contains [Python](https://www.python.org) and [Pillow](https://python-pillow.org), their licences are in the `runtime` folder.
 

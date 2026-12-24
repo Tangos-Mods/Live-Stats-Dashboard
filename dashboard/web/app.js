@@ -1,9 +1,9 @@
 'use strict';
-/* The page keeps its own state only in the URL hash: #island=<pinned key>&good=<open good>&range=1h|4h|all */
+/* The page keeps its own state only in the URL hash: #island=<pinned key>&good=<open good>&range=15m|30m|1h|4h|all */
 
 const $ = id => document.getElementById(id);
 const TITLE = 'Live Stats Dashboard (Tango)', POLL = 15000, RETRY = 3000, MIN = 60000;
-const SPAN = { '1h': 60 * MIN, '4h': 240 * MIN, all: null };
+const SPAN = { '15m': 15 * MIN, '30m': 30 * MIN, '1h': 60 * MIN, '4h': 240 * MIN, all: null };
 const wide = matchMedia('(min-width: 1800px)');
 
 let state = null, stateMark = '', stateAt = 0, stateRun = 0;   // last answer of /api/state and when it came
@@ -17,7 +17,7 @@ const names = new Map();                                       // good id -> nam
 const TEXTS = {
   de: {
     locale: 'de-DE', islands: 'Inseln', goods: 'Waren', detail: 'Ware im Detail', closed: 'Dashboard beendet',
-    ranges: { '1h': '1 Stunde', '4h': '4 Stunden', all: 'Gesamt' },
+    ranges: { '15m': '15 Minuten', '30m': '30 Minuten', '1h': '1 Stunde', '4h': '4 Stunden', all: 'Gesamt' },
     ago: v => `vor ${v}`, now: 'jetzt', follow: 'Folgen', short: n => `Mangel bei ${n} ${n === 1 ? 'Ware' : 'Waren'}`,
     error: 'Fehler, siehe dashboard.log', noGame: 'Anno läuft nicht', paused: 'Pause', live: 'Live', autosave: 'Autosave',
     noCurve: 'kein Verlauf', noCurveYet: 'Noch kein Verlauf', of: (a, b) => `${a} von ${b} t`, ofRoom: b => ` von ${b} t`,
@@ -30,7 +30,7 @@ const TEXTS = {
   },
   en: {
     locale: 'en-US', islands: 'Islands', goods: 'Goods', detail: 'Details of a good', closed: 'Dashboard closed',
-    ranges: { '1h': '1 hour', '4h': '4 hours', all: 'All' },
+    ranges: { '15m': '15 minutes', '30m': '30 minutes', '1h': '1 hour', '4h': '4 hours', all: 'All' },
     ago: v => `${v} ago`, now: 'now', follow: 'Follow', short: n => `Shortage of ${n} ${n === 1 ? 'good' : 'goods'}`,
     error: 'Error, see dashboard.log', noGame: 'Anno is not running', paused: 'Paused', live: 'Live', autosave: 'Autosave',
     noCurve: 'no history', noCurveYet: 'No history yet', of: (a, b) => `${a} of ${b} t`, ofRoom: b => ` of ${b} t`,

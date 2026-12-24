@@ -178,7 +178,7 @@ def node(good, scenario):
 
 def detail(good, span, scenario):
     row = good_row(good, scenario)
-    length, step = {"1h": (3_600_000, 120_000), "4h": (14_400_000, 120_000), "all": (39_600_000, 600_000)}[span]
+    length, step = {"15m": (900_000, 60_000), "30m": (1_800_000, 60_000), "1h": (3_600_000, 120_000), "4h": (14_400_000, 120_000), "all": (39_600_000, 600_000)}[span]
     t = [] if scenario == "nohistory" else list(range(CLOCK - length, CLOCK + 1, step))
     line = lambda key, seed: [round(max(0, wave(good * seed, x, row[key], .12 * row[key + "_max"])), 2) for x in t]
     prod, cons = line("prod", 3), line("cons", 7)

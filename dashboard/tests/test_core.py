@@ -475,7 +475,7 @@ class Curves(Base):
             if not 40 * HOUR < t < 50 * HOUR:
                 self.history.add_island("1-1", message(A, t, {BREAD: (2, 3)}))
         self.model.on_save(saved(clock, 1000, saved_island(visits=[(clock - HOUR, "r", {BREAD: 60})], stock={BREAD: 50})))
-        for span, count in (("1h", 60), ("4h", 240), ("all", 400)):
+        for span, count in (("15m", 15), ("30m", 30), ("1h", 60), ("4h", 240), ("all", 400)):
             answer = self.model.good(A, BREAD, span)
             curve = answer["curve"]
             with self.subTest(span=span):
@@ -490,7 +490,7 @@ class Curves(Base):
 
     def test_nothing_known(self):
         self.model.on_save(saved(HOUR, 1000))
-        for span in ("1h", "4h", "all"):
+        for span in ("15m", "30m", "1h", "4h", "all"):
             self.assertEqual(set(map(tuple, self.model.good(A, BREAD, span)["curve"].values())), {()})
         self.assertIsNone(self.model.good(A, 12345, "1h"))
         self.assertIsNone(self.model.good(B, BREAD, "1h"))
