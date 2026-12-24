@@ -1,0 +1,158 @@
+"""The local web server: static files from web/, the JSON answers of the app, and a stream of events. Only for this PC."""
+import json
+import logging
+import queue
+import re
+import socket
+import socketserver
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
+
+from model import RANGES
+
+NAME = "AnnoDashboard"              # in the Server header; a second start recognises the first one by it
+PING_S = 15
+TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+         ".png": "image/png", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".otf": "font/otf", ".ttf": "font/ttf",
+         ".woff2": "font/woff2"}
+
+log = logging.getLogger(__name__)
+
+
+class Events:
+    """Hands every event to every open page."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._pages = set()
+
+    def open(self):
+        page = queue.SimpleQueue()
+        with self._lock:
+            self._pages.add(page)
+        return page
+
+    def close(self, page):
+        with self._lock:
+            self._pages.discard(page)
+
+    def send(self, event):
+        """event: a dict, or None to end all streams."""
+        with self._lock:
+            for page in self._pages:
+                page.put(event)
+
+
+class Server(ThreadingHTTPServer):
+    """Set .app before serving; it needs state(island or "auto") -> dict, good(island, good, span) -> dict or None, events."""
+    daemon_threads = True
+    allow_reuse_address = False     # on Windows it would allow two servers on one port
+
+    def __init__(self, port, web, own=None):
+        """web: the page. own: folder that has icons and fonts, taken from the game."""
+        self.app, self.web, self.own = None, web.resolve(), Path(own or web).resolve()
+        super().__init__(("127.0.0.1", port), Handler)
+        self.hosts = {f"127.0.0.1:{self.server_port}", f"localhost:{self.server_port}"}
+
+    def server_bind(self):
+        self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        socketserver.TCPServer.server_bind(self)    # without the name lookup of HTTPServer
+        self.server_name, self.server_port = self.server_address
+
+    def handle_error(self, request, client_address):
+        log.debug("connection ended", exc_info=True)
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version, sys_version = NAME, ""
+    protocol_version = "HTTP/1.1"
+    timeout = 60
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        # a foreign name in Host: some web page made its own address point to this PC
+        if self.headers.get("Host", "").lower() not in self.server.hosts:
+            return self._json({"error": "host"}, 403)
+        url = urlsplit(self.path)
+        if not url.path.startswith("/api/"):
+            return self._file(unquote(url.path))
+        query, app = {k: v[-1] for k, v in parse_qs(url.query).items()}, self.server.app
+        try:
+            if url.path == "/api/events":
+                return self._events()
+            if url.path == "/api/state":
+                island = query.get("island", "auto")
+                call = app.state, (island if island == "auto" else int(island),)
+            elif url.path == "/api/good":
+                call = app.good, (int(query["island"]), int(query["good"]), query.get("range", "1h"))
+                RANGES[call[1][2]]                          # KeyError if there is no such range
+            else:
+                return self._json({"error": "unknown"}, 404)
+        except (KeyError, ValueError):
+            return self._json({"error": "request"}, 400)
+        try:
+            answer = call[0](*call[1])
+        except Exception:
+            log.exception("no answer to %s", self.path)
+            return self._json({"error": "internal"}, 500)
+        self._json(answer or {"error": "unknown"}, 200 if answer else 404)
+
+    def _refuse(self):
+        self.close_connection = True                # a body, if there is one, is not read
+        self._json({"error": "method"}, 405)
+
+    do_HEAD = do_POST = do_PUT = do_PATCH = do_DELETE = do_OPTIONS = _refuse
+
+    def _send(self, body, kind, status=200, cache="no-store"):
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", cache)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        if status == 405:
+            self.send_header("Allow", "GET")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _json(self, data, status=200):
+        self._send(json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode(), "application/json; charset=utf-8", status)
+
+    def _file(self, path):
+        path = {"/": "/index.html", "/favicon.ico": "/app.ico"}.get(path, path)
+        if re.fullmatch(r"(/[\w-][\w. -]*)+", path):        # plain names only: no "..", drive, backslash or stream
+            base = root = self.server.web
+            if (first := path.split("/")[1]) in ("icons", "fonts"):         # nothing else of the own files
+                base, root = self.server.own, self.server.own / first
+            file = (base / path[1:]).resolve()
+            kind = TYPES.get(file.suffix.lower())
+            if kind and file.is_relative_to(root) and file.is_file():
+                return self._send(file.read_bytes(), kind, cache="max-age=3600" if path.startswith("/icons/") else "no-cache")
+        self._json({"error": "not found"}, 404)
+
+    def _events(self):
+        self.close_connection = True
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        page = self.server.app.events.open()
+        try:
+            self.wfile.write(b"retry: 2000\n\n")
+            while True:
+                try:
+                    event = page.get(timeout=PING_S)
+                except queue.Empty:
+                    self.wfile.write(b": still here\n\n")
+                    continue
+                if event is None:
+                    return
+                self.wfile.write(b"data: " + json.dumps(event).encode() + b"\n\n")
+        except OSError:
+            pass                                    # the page was closed
+        finally:
+            self.server.app.events.close(page)

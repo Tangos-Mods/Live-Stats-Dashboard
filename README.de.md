@@ -1,0 +1,55 @@
+# Live Stats Dashboard (Tango)
+
+Die Waren deiner Insel aus Anno 117 auf dem zweiten Monitor: Produktion, Verbrauch, Bilanz, Importe, Lager und Verlauf. *[English](README.md)*
+
+![Das Dashboard: links die Waren einer Insel, rechts Verlauf und Herstellung einer Ware](docs/dashboard-deutsch.png)
+
+- Folgt der Insel, die du im Spiel gerade ansiehst, oder bleibt auf der, die du auswählst.
+- Zeigt Waren mit Mangel zuerst.
+- Ein Klick auf eine Ware zeigt Verlauf, Herstellungskette und den Engpass darin.
+- Deutsch und Englisch. Die Namen der Waren erscheinen in der Sprache, die in Ubisoft Connect für das Spiel eingestellt ist.
+
+## Installation
+
+Du brauchst Windows 10 oder 11 und zwei Teile:
+
+1. **Die Mod** liefert die Zahlen. Hol dir „Live Stats Dashboard (Tango)“ für Anno 117 von [mod.io](https://mod.io/g/anno-117-pax-romana) und starte das Spiel danach neu.
+2. **Das Dashboard** zeigt sie an. Lade **Live-Stats-Dashboard-Windows.zip** aus den [Releases](../../releases/latest), entpacke die ganze ZIP-Datei und starte **Live Stats Dashboard.exe**.
+
+Mehr musst du nicht installieren. Beim ersten Start warnt Windows vielleicht, weil das Programm nicht signiert ist: *Weitere Informationen* › *Trotzdem ausführen*. Ist in Windows 11 die „Smart App Control“ an, sperrt sie das Programm ohne diese Auswahl.
+
+Der erste Start dauert etwa zehn Sekunden, weil das Dashboard Namen, Icons und Schrift aus deinem installierten Spiel liest. Das Fenster öffnet sich auf dem zweiten Monitor, wenn es einen gibt. Ist Chrome, Edge oder ein anderer Chromium-Browser dein Standardbrowser, ist es ein eigenes Fenster, sonst ein Tab im Browser.
+
+Starte es vor dem Spiel oder währenddessen. Es endet von selbst, wenn du das Spiel beendest. Das Fenster zu schließen beendet es nicht; mit der EXE holst du es zurück. Ohne Spiel endet es nach 30 Minuten.
+
+## Gut zu wissen
+
+- Produktion, Verbrauch und Lager sind live. **Importe kommen aus den Autosaves** und sind deshalb nur so aktuell wie dein letzter Autosave.
+- Alle Raten sind Tonnen pro Minute. „4,0/5,6“ heißt: jetzt 4,0, bei voller Leistung aller Betriebe 5,6. Pausierte Betriebe und Betriebe ohne Arbeiter zählen bei der zweiten Zahl mit.
+- Boni, die den Verbrauch der Wohnhäuser ändern, und Zusatzwaren aus Boni sind nicht enthalten.
+- Ohne die Mod kennt das Dashboard nur die Zahlen aus deinen Autosaves.
+- **Mehrspieler:** Anno 117 verlangt, dass alle Spieler dieselben Mods in derselben Version nutzen. Das Programm braucht nur, wer das Dashboard sehen will. Im Mehrspieler ist es noch nicht getestet.
+- Mit GeForce NOW geht es nicht, weil das Spiel dann auf einem anderen Rechner läuft.
+
+## Datenschutz
+
+Das Dashboard liest nur: das Log des Spiels, deine Spielstände, die installierten Spieldateien und den Inselnamen oben im Spielfenster. Es ändert davon nichts, und seine Seite lässt sich nur auf deinem eigenen PC öffnen. Das Dashboard selbst schickt nichts ins Internet. Das Fenster ist dein eigener Browser mit einem getrennten Profil, und der Browser kann wie sonst auch seinen Hersteller kontaktieren.
+
+Verlauf, Log und Browserprofil liegen in `%LOCALAPPDATA%\Live Stats Dashboard`.
+
+Beende vor dem **Aktualisieren** oder **Entfernen** das Spiel und warte eine halbe Minute. Zum Aktualisieren ersetzt du den Ordner durch die neue Version, der Verlauf bleibt erhalten. Zum Entfernen löschst du den Programmordner und `%LOCALAPPDATA%\Live Stats Dashboard` und nimmst die Mod heraus.
+
+## Wenn etwas nicht klappt
+
+- *Nichts ist live:* Ist die Mod aktiv, und wurde das Spiel nach der Installation neu gestartet? Oben rechts steht, woher die Zahlen kommen.
+- *Es startet nicht:* Der Grund steht in `%LOCALAPPDATA%\Live Stats Dashboard\dashboard.log`. Darin stehen auch Namen von Ordnern und Spielständen, schau die Datei also durch, bevor du sie irgendwo hochlädst.
+
+## Siehe auch
+
+[QOL Stats](https://github.com/Tangos-Mods/QOL-Stats) zeigt Produktion, Verbrauch und Bilanz direkt im Spiel, wenn du mit der Maus über eine Ware fährst.
+
+## Lizenz
+
+[MIT](LICENSE). Der Download enthält außerdem [Python](https://www.python.org) und [Pillow](https://python-pillow.org), deren Lizenzen im Ordner `runtime` liegen.
+
+Das ist ein Fanprojekt, nicht von Ubisoft hergestellt, unterstützt oder empfohlen. Anno und die Bilder daraus gehören Ubisoft; weder dieses Projekt noch der Download enthält Spieldateien.

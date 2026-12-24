@@ -1,0 +1,32 @@
+{
+  "Anno": 8,
+  "Version": "1.0.0",
+  "ModID": "live-stats-dashboard-tango",
+  "Difficulty": "unchanged",
+  "Category": {
+    "English": "Tools",
+    "German": "Werkzeuge"
+  },
+  "ModName": {
+    "English": "Live Stats Dashboard (Tango)",
+    "German": "Live Stats Dashboard (Tango)"
+  },
+  "Description": {
+    "English": "Sends the goods figures of your islands to the Live Stats Dashboard for your second monitor. You need the dashboard as well: github.com/Tangos-Mods/Live-Stats-Dashboard. Does not change gameplay.",
+    "German": "Liefert die Warenzahlen deiner Inseln an das Live Stats Dashboard für den zweiten Monitor. Du brauchst dazu das Dashboard: github.com/Tangos-Mods/Live-Stats-Dashboard. Ändert nichts am Spielablauf."
+  },
+  "GameSetup": {
+    "RequiresNewGame": false,
+    "SafeToRemove": true,
+    "Multiplayer": true,
+    "Campaign": true
+  },
+  "Scripts": {
+    "Modules": [
+      "live-stats-dashboard/live-stats-dashboard.lua"
+    ],
+    "Init": "LiveStatsDashboard = require(\"live-stats-dashboard\")",
+    "Load": "LiveStatsDashboard.Load()",
+    "Tick": "LiveStatsDashboard.Tick()"
+  }
+}

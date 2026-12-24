@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:">
+<title>Live Stats Dashboard (Tango)</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='4' fill='%231e252f'/%3E%3Cpath d='M4 17l5-6 4 3 7-8' fill='none' stroke='%23e2c68c' stroke-width='2.5'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<svg hidden>
+  <symbol id="gear" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="3.4"><circle cx="12" cy="12" r="5.4"/><path d="M12 2v4.5M12 17.5V22M2 12h4.5M17.5 12H22M4.9 4.9l3.2 3.2M15.9 15.9l3.2 3.2M19.1 4.9l-3.2 3.2M8.1 15.9l-3.2 3.2"/></g></symbol>
+  <symbol id="shop" viewBox="0 0 24 24"><path fill="currentColor" d="M5.5 3h13L22 10H2zM4.5 11.5h3V14h9v-2.5h3V21h-3v-4h-9v4h-3z"/></symbol>
+  <symbol id="balance" viewBox="0 0 24 24"><path fill="currentColor" d="M7 4l5.5 8h-11zM17 20l-5.5-8h11z"/></symbol>
+  <symbol id="ship" viewBox="0 0 24 24"><path fill="currentColor" d="M1.5 15h21c-.8 4-3.5 6.5-7 6.5h-7c-3.5 0-6.2-2.5-7-6.5zM11 2v11.5H4C4 8 7 4 11 2zM13 3c4 2 6 6 6 10.5h-6z"/></symbol>
+  <symbol id="store" viewBox="0 0 24 24"><path fill="currentColor" d="M2.5 4h19v5h-19zM4 10.5h16V20H4z"/><path stroke="#1e252f" stroke-width="2" d="M9 13.5h6"/></symbol>
+  <symbol id="curve" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.6" d="M2 17l6-7 5 4 9-9"/></symbol>
+  <symbol id="up" viewBox="0 0 24 24"><path fill="currentColor" d="M12 5l9 14H3z"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path fill="currentColor" d="M12 19L3 5h18z"/></symbol>
+  <symbol id="warn" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M12 2l11 20H1zM10.7 9v6.5h2.6V9zM10.7 17.2v2.6h2.6v-2.6z"/></symbol>
+  <symbol id="info" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M12 1.5a10.5 10.5 0 100 21 10.5 10.5 0 000-21zM10.5 6h3v2.8h-3zM10.5 10.5h3V18h-3z"/></symbol>
+  <symbol id="pause" viewBox="0 0 24 24"><path fill="currentColor" d="M5 4h5v16H5zM14 4h5v16h-5z"/></symbol>
+  <symbol id="eye" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M12 5C6.5 5 2.7 9 1 12c1.7 3 5.5 7 11 7s9.3-4 11-7c-1.7-3-5.5-7-11-7zm0 2.8a4.2 4.2 0 110 8.4 4.2 4.2 0 010-8.4z"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/></symbol>
+  <symbol id="back" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="3" d="M15.5 4l-8 8 8 8"/></symbol>
+</svg>
+
+<nav id="bar"></nav>
+<header id="head"></header>
+<main id="main">
+  <section id="list"></section>
+  <section id="detail" hidden></section>
+</main>
+<div id="gone" role="alert" hidden>
+  <div class="card">
+    <h2 id="closed"></h2>
+  </div>
+</div>
+</body>
+</html>

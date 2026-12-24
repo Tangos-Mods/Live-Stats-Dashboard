@@ -1,0 +1,6 @@
+# files of the game and own figures never belong in here
+dashboard/web/icons/
+dashboard/web/fonts/
+dashboard/data/
+dist/
+__pycache__/
