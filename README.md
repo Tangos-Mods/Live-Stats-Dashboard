@@ -62,6 +62,8 @@ Tests that need the game or recorded savegames are skipped if those are missing.
 
 ## Licence
 
-[MIT](LICENSE). The download also contains [Python](https://www.python.org) and [Pillow](https://python-pillow.org), their licences are in the `runtime` folder.
+[GPL-3.0](LICENSE), copyright (c) 2026 Pankraz01 (Tango). You may use, change and share it. Whoever shares a changed version has to provide its source code under the same licence.
 
-This is a fan project, not made, supported or endorsed by Ubisoft. Anno and its pictures belong to Ubisoft; neither this repository nor the download contains game files.
+The download also contains [Python](https://www.python.org) and [Pillow](https://python-pillow.org), their licences are in the `runtime` folder.
+
+This is a fan project, not made, supported or endorsed by Ubisoft. Anno and its pictures, including those in the screenshots, belong to Ubisoft and are not covered by this licence. Neither this repository nor the download contains game files.

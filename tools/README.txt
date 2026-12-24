@@ -14,4 +14,8 @@ Das Dashboard endet von selbst, wenn du das Spiel beendest.
 
 Help / Hilfe: https://github.com/Tangos-Mods/Live-Stats-Dashboard
 
+Licence / Lizenz: GPL-3.0, see LICENSE.txt / siehe LICENSE.txt. Copyright (c) 2026 Pankraz01 (Tango)
+Source code / Quellcode: https://github.com/Tangos-Mods/Live-Stats-Dashboard
+Python and Pillow have their own licences, see the folder "runtime". / Python und Pillow haben eigene Lizenzen, siehe Ordner "runtime".
+
 Fan project, not affiliated with Ubisoft. / Fanprojekt ohne Verbindung zu Ubisoft.

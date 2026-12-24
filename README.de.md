@@ -50,6 +50,8 @@ Beende vor dem **Aktualisieren** oder **Entfernen** das Spiel und warte eine hal
 
 ## Lizenz
 
-[MIT](LICENSE). Der Download enthält außerdem [Python](https://www.python.org) und [Pillow](https://python-pillow.org), deren Lizenzen im Ordner `runtime` liegen.
+[GPL-3.0](LICENSE), Copyright (c) 2026 Pankraz01 (Tango). Du darfst das Projekt nutzen, ändern und weitergeben. Wer eine geänderte Fassung weitergibt, muss ihren Quellcode unter derselben Lizenz offenlegen.
 
-Das ist ein Fanprojekt, nicht von Ubisoft hergestellt, unterstützt oder empfohlen. Anno und die Bilder daraus gehören Ubisoft; weder dieses Projekt noch der Download enthält Spieldateien.
+Der Download enthält außerdem [Python](https://www.python.org) und [Pillow](https://python-pillow.org), deren Lizenzen im Ordner `runtime` liegen.
+
+Das ist ein Fanprojekt, nicht von Ubisoft hergestellt, unterstützt oder empfohlen. Anno und die Bilder daraus, auch in den Screenshots, gehören Ubisoft und fallen nicht unter diese Lizenz. Weder dieses Projekt noch der Download enthält Spieldateien.
