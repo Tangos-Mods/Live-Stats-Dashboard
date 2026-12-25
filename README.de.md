@@ -26,7 +26,7 @@ Starte es vor dem Spiel oder währenddessen. Es endet von selbst, wenn du das Sp
 
 ## Gut zu wissen
 
-- Produktion, Verbrauch und Lager sind live. **Importe kommen aus den Autosaves** und sind deshalb nur so aktuell wie dein letzter Autosave.
+- Produktion, Verbrauch und Lager sind live. **Importe und Verkauf kommen aus den Autosaves** und sind deshalb nur so aktuell wie dein letzter Autosave. Importe zählen deine Handelsrouten in t pro Minute. Verkauf ist, was in den letzten 30 Minuten an andere ging, als Menge in t; er zählt nicht in die Bilanz und löst keinen Mangel aus. Im Lagerverlauf markiert eine Raute jeden Kauf und Verkauf; beim Darüberfahren steht, mit wem, wie viel und für wie viel Geld.
 - Alle Raten sind Tonnen pro Minute. „4,0/5,6“ heißt: jetzt 4,0, bei voller Leistung aller Betriebe 5,6. Pausierte Betriebe und Betriebe ohne Arbeiter zählen bei der zweiten Zahl mit.
 - Boni, die den Verbrauch der Wohnhäuser ändern, und Zusatzwaren aus Boni sind nicht enthalten.
 - Ohne die Mod kennt das Dashboard nur die Zahlen aus deinen Autosaves.

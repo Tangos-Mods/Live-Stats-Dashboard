@@ -94,6 +94,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 :lang(en) .c-pair { width: 130px; }                        /* "Consumption" is longer than "Verbrauch" */
 .c-bal { width: 102px; }
 .c-imp { width: 98px; }
+.c-sold { width: 98px; }
 .c-sto { width: 92px; }
 .c-cur { width: 18%; }
 .goods thead th {
@@ -176,6 +177,13 @@ figcaption { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-bottom: 4px; 
 .chart .dot { stroke: var(--panel); stroke-width: 2; }
 .chart .lead { fill: none; stroke: #5a6675; }
 .chart .cross { stroke: var(--text-2); }
+.chart .deal { stroke: var(--gold-hi); stroke-width: 2; }
+.chart .deal.sold { fill: var(--gold-hi); stroke: var(--panel); }
+.chart .deal.bought { fill: var(--panel); }
+.key b.deal, .tip b.deal { width: 9px; height: 9px; border: 2px solid var(--gold-hi); transform: rotate(45deg); }
+.key b.sold, .tip b.sold { background: var(--gold-hi); }
+/* the game's money symbol is white, it is tinted as in the game */
+.tip .coin { display: inline-block; width: 19px; height: 19px; margin-right: 4px; vertical-align: -3px; background: var(--gold-hi); mask: url(icons/1010017.png) center / contain no-repeat; }
 .nodata { padding: 34px 0; text-align: center; color: var(--text-2); background: #1a212b; }
 .tip {
   position: absolute; z-index: 2; min-width: 150px; padding: 7px 11px 8px; pointer-events: none;

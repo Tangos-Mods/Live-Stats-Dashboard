@@ -220,6 +220,8 @@ def _session(data):
                         visit['goods'].append([_int(v), 0])
                     elif k[-1] == 'GoodAmount':
                         visit['goods'][-1][1] = _int(v)
+                    elif k[-1] == 'TotalPrice' and 'TradedGoods' in k:
+                        visit['goods'][-1].append(_int(v))
                     elif k[-1] in ('ExecutionTime', 'Finalized'):
                         visit[k[-1]] = _int(v)
         elif p[1] == 'AreaManagers' and p[2].startswith('AreaManager_') and len(p) > 5:
@@ -270,10 +272,22 @@ def _visits(raw):
     for visit in raw:
         if visit.get('Finalized') and 'ExecutionTime' in visit:
             goods = merged.setdefault((visit['ExecutionTime'], visit['id']), collections.Counter())
-            for good, amount in visit['goods']:
+            for good, amount, *_ in visit['goods']:
                 if good != MONEY:
                     goods[str(good)] += amount
     return [[t, partner, {g: n for g, n in goods.items() if n}] for (t, partner), goods in sorted(merged.items()) if any(goods.values())]
+
+
+def _deals(raw):
+    """[[t, 't<trader>', {good: money}]]: what was paid for the goods of each visit by another participant."""
+    merged = {}
+    for visit in raw:
+        if visit['id'].startswith('t') and visit.get('Finalized') and 'ExecutionTime' in visit:
+            money = merged.setdefault((visit['ExecutionTime'], visit['id']), collections.Counter())
+            for good, _, *price in visit['goods']:
+                if price:
+                    money[str(good)] += price[0]
+    return [[t, partner, dict(money)] for (t, partner), money in sorted(merged.items()) if money]
 
 
 def _is_plan(obj):
@@ -354,6 +368,7 @@ def read(path, gamedata):
                 'stock': {str(g): n for g, n in stock.items()},
                 'stock_history': _stock_history(raw['trends'], raw.get('last_point', clock)),
                 'visits': _visits(raw['visits']),
+                'deals': _deals(raw['visits']),
                 'history': _snapshots(history.get(key, [])),
                 'factories': _factories(raw['objects'], gamedata['buildings'], fuel_factor, HARVEST_SEASON in effects)})
     return {'play': {'id': f"{_int(info['GameSeed'])}-{_int(info['CreationTimeStamp'])}",

@@ -17,7 +17,7 @@ import xml.etree.ElementTree as ET
 import zlib
 from pathlib import Path
 
-FORMAT = 2                      # raise it when the content of gamedata.json changes, so old caches are rebuilt
+FORMAT = 5                      # raise it when the content of gamedata.json changes, so old caches are rebuilt
 ICON_SIZE = 64
 
 ASSETS = "data/base/config/export/assets.xml"
@@ -27,7 +27,8 @@ TEXTS = "data/base/config/gui/texts_{}.xml"               # one per language
 TEXT_NAMES = "data/base/config/gui/texts_metadata.xml"
 FONT = "data/fonts/albertusnova-regular.otf"
 
-KEEP = {"Standard", "Text", "Product", "FactoryBase", "Session"}            # the parts of an asset used below
+MONEY = "1010017"
+KEEP = {"Standard", "Text", "Product", "FactoryBase", "Session", "Building", "Region", "Participant"}    # the parts of an asset used below
 NAME_TAGS = {"FirstHumanCityName", "PredefinedCityName", "NewIslandName"}   # single default island names in assets
 
 
@@ -184,12 +185,14 @@ def _build(archives, data_dir, language):
     def name(guid):
         return _clean(local.get(assets.text(guid, "Text", "OasisId")))
 
-    goods, buildings, sessions = {}, {}, {}
+    goods, buildings, sessions, regions, traders = {}, {}, {}, {}, {}
     icon_dir = data_dir / "icons"
     icon_dir.mkdir(parents=True, exist_ok=True)
     if FONT in files:
         (data_dir / "fonts").mkdir(exist_ok=True)
         (data_dir / "fonts" / Path(FONT).name).write_bytes(read(files[FONT]))
+    if coin := _icon(files, assets.text(MONEY, "Standard", "IconFilename")):
+        coin.save(icon_dir / f"{MONEY}.png", optimize=True)         # for what a trade cost
     for guid in assets.values:
         if (assets.has(guid, "Product") and assets.text(guid, "Product", "StorageLevel") == "Building"
                 and assets.text(guid, "Product", "IsAbstract") != "1"):     # abstract: services such as "Markt"
@@ -205,9 +208,14 @@ def _build(archives, data_dir, language):
                 buildings[guid] = {
                     "name": name(guid) or assets.text(guid, "Standard", "Name"),
                     "cycle_ms": round(float(assets.text(guid, "FactoryBase", "CycleTime")) * 1000),
-                    "out": made, "in": used, "fuel": dict([assets.fuel]) if burns else {}}
+                    "out": made, "in": used, "fuel": dict([assets.fuel]) if burns else {},
+                    "regions": re.findall(r"\w+", assets.text(guid, "Building", "AssociatedRegions") or "")}
+        if assets.has(guid, "Participant") and name(guid):                  # who may come to a trading post
+            traders[guid] = name(guid)
         if assets.has(guid, "Session") and name(guid):                      # most test maps have none
             sessions[guid] = name(guid)
+            region = assets.text(guid, "Session", "Region")
+            regions[guid] = assets.text(region, "Region", "RegionID") or "Roman"    # Latium's region names none
 
     # Default island names: listed in assets, or only recognisable by the text's folder or internal name.
     name_ids = set(assets.name_ids)
@@ -215,7 +223,7 @@ def _build(archives, data_dir, language):
         if t.findtext("FolderId") in assets.name_folders or re.match(r"Island Names? |\w*IslandName", t.findtext("Name") or ""):
             name_ids.add(t.findtext("LineId"))
     texts = {i: _clean(local[i]) for i in name_ids if _clean(local.get(i))}
-    return {"language": language, "goods": goods, "buildings": buildings, "texts": texts, "sessions": sessions}
+    return {"language": language, "goods": goods, "buildings": buildings, "texts": texts, "sessions": sessions, "regions": regions, "traders": traders}
 
 
 def _thread_priority(level):

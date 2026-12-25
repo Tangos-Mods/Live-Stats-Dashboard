@@ -104,8 +104,8 @@ class FakeGame(unittest.TestCase):
     def test_content(self):
         d = self.load()
         self.assertEqual(d["goods"], {"10": {"name": "Olivenöl", "icon": "10.png"}, "11": {"name": "Kohle", "icon": None}})
-        self.assertEqual(d["buildings"]["20"], {"name": "N20", "cycle_ms": 30000, "out": {"10": 1}, "in": {"11": 2}, "fuel": {"11": 0.5}})
-        self.assertEqual(d["buildings"]["21"], {"name": "N21", "cycle_ms": 90000, "out": {"10": 1}, "in": {"11": 2}, "fuel": {"11": 0.5}})
+        self.assertEqual(d["buildings"]["20"], {"name": "N20", "cycle_ms": 30000, "out": {"10": 1}, "in": {"11": 2}, "fuel": {"11": 0.5}, "regions": []})
+        self.assertEqual(d["buildings"]["21"], {"name": "N21", "cycle_ms": 90000, "out": {"10": 1}, "in": {"11": 2}, "fuel": {"11": 0.5}, "regions": []})
         self.assertEqual(d["buildings"]["22"]["cycle_ms"], 45000)
         self.assertNotIn("23", d["buildings"])
         self.assertEqual(d["texts"], {"-30": "Zycada", "-31": "Sepat & Söhne", "-32": "Musaru"})
@@ -177,10 +177,12 @@ class RealGame(unittest.TestCase):
                 ("152731", "Lampenformer", 90, "151700", ["2102", "151687"], True), ("152389", "Brauerei", 60, "2154", ["2131"], False),
                 ("152649", "Kollyrist", 90, "151694", ["2132", "2085"], False), ("145229", "Caelator", 180, "145220", ["145102", "2084"], False)]:
             name, seconds, out, used, fuel = expected
-            self.assertEqual(self.d["buildings"][guid], {
+            self.assertEqual({k: v for k, v in self.d["buildings"][guid].items() if k != "regions"}, {
                 "name": name, "cycle_ms": seconds * 1000, "out": {out: 1}, "in": dict.fromkeys(used, 1),
                 "fuel": {"2085": 0.5} if fuel else {}}, guid)
         self.assertEqual(self.d["buildings"]["153793"]["in"], {"2178": 3, "2179": 4, "2152": 2, "2127": 4, "8562": 5, "2123": 5})
+        self.assertEqual([self.d["buildings"][g]["regions"] for g in ("3199", "55962")], [["Roman"], ["Celtic"]])
+        self.assertEqual([self.d["regions"][s] for s in ("3245", "6627")], ["Roman", "Celtic"])
 
     def test_names_and_icons(self):
         for b in self.d["buildings"].values():

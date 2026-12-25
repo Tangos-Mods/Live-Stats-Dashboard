@@ -24,8 +24,8 @@ NEARLY_EMPTY = 10                   # tons; carts bring and take a few at a time
 MONEY = 1010017
 RANGES = {"15m": 15 * MINUTE, "30m": 30 * MINUTE, "1h": 60 * MINUTE, "4h": 240 * MINUTE, "all": None}
 REF = ("id", "name", "icon", "prod", "prod_max", "cons", "cons_max", "balance", "imports", "shortage")
-FULL = REF + ("stock", "capacity", "spark")
-NO_DATA = {"goods": {}, "buildings": {}, "texts": {}, "sessions": {}}
+FULL = REF + ("sold", "stock", "capacity", "spark")
+NO_DATA = {"goods": {}, "buildings": {}, "texts": {}, "sessions": {}, "regions": {}}
 
 
 # ---------------------------------------------------------------- curves
@@ -107,6 +107,12 @@ def _storage(saved, good):
     if not saved:
         return None, None
     return saved["stock"].get(str(good), 0), saved.get("capacity_goods", {}).get(str(good), saved["capacity"])
+
+
+def _came(imports, sold):
+    """Tons per minute that came in: by own routes, and bought from others. What is sold to others comes after
+    everything else, so it never takes anything away here."""
+    return (imports or 0) + max(-(sold or 0), 0) / 30
 
 
 def _short(prod, cons, imported, stock, capacity):
@@ -339,7 +345,7 @@ class Model:
         minute, else a good would jump up and down in the list."""
         goods = {}
         for good in {*figures["goods"], *now["goods"]}:
-            g = figures["goods"].get(good) or {**self._good(good), "imports": 0 if self.save else None, "stock": None, "capacity": None, "spark": []}
+            g = figures["goods"].get(good) or {**self._good(good), "imports": 0 if self.save else None, "sold": 0 if self.save else None, "stock": None, "capacity": None, "spark": []}
             prod, cons, prod_max, cons_max, stock, capacity = now["goods"].get(good) or (0, 0, 0, 0, -1, -1)
             if stock < 0 or capacity <= 0:
                 stock, capacity = g["stock"], g["capacity"]
@@ -349,8 +355,8 @@ class Model:
                 p, c = (new * part + old * (1 - part) for new, old in zip((p, c), now["before"].get(good, (0, 0))))
             goods[good] = {**g, "prod": round(prod, 3), "cons": round(cons, 3), "prod_max": round(max(prod, prod_max), 3),
                            "cons_max": round(max(cons, cons_max), 3), "balance": round(prod - cons, 3), "stock": stock, "capacity": capacity,
-                           "shortage": _short(p, c, g["imports"], stock, capacity),
-                           "_order": p - c + max(g["imports"] or 0, 0),
+                           "shortage": _short(p, c, _came(g["imports"], g["sold"]), stock, capacity),
+                           "_order": p - c + max(_came(g["imports"], g["sold"]), 0),
                            "_run": g.get("_run", prod_max), "_need": g.get("_need", cons_max)}
         return {"source": "live", "t": now["t"] + (self.ahead or 0), "goods": goods}
 
@@ -368,20 +374,23 @@ class Model:
             points.setdefault(good, []).append((t, prod - cons, n))
 
         imports = self.history.imports(self.play, key, clock - IMPORT_SPAN, clock) if saved else {}
+        traded = self.history.traded(self.play, key, clock - IMPORT_SPAN, clock) if saved else {}
         times = [end - i * 2 * MINUTE for i in range(29, -1, -1)]
         goods = {}
-        for good in {*values, *imports} - {0, MONEY}:
+        for good in {*values, *imports, *traded} - {0, MONEY}:
             prod, cons, prod_max, cons_max = values.get(good, (0, 0, 0, 0))
             imported = imports.get(good, 0) / 30 if saved else None
+            sold = 0 - traded.get(good, 0) if saved else None          # tons, not a rate: a sale happens once
             stock, capacity = _storage(saved, good)
             spark = _round(resample(smooth(points.get(good, ())), times, 2 * MINUTE))
             goods[good] = {
                 **self._good(good), "prod": round(prod, 3), "cons": round(cons, 3),
                 "prod_max": round(max(prod, prod_max), 3), "cons_max": round(max(cons, cons_max), 3),
                 "balance": round(prod - cons, 3), "imports": None if imported is None else round(imported, 3),
-                "stock": stock, "capacity": capacity, "shortage": _short(prod, cons, imported, stock, capacity),
+                "sold": sold, "stock": stock, "capacity": capacity,
+                "shortage": _short(prod, cons, _came(imported, sold), stock, capacity),
                 "spark": spark if any(v is not None for v in spark) else [],
-                "_order": prod - cons + max(imported or 0, 0),
+                "_order": prod - cons + max(_came(imported, sold), 0),
                 "_run": prod_max - factories.get("paused_out", {}).get(str(good), 0),
                 "_need": cons_max - factories.get("paused_in", {}).get(str(good), 0)}
         return {"source": "live" if live else "save", "t": end, "goods": goods}
@@ -398,12 +407,12 @@ class Model:
             return found
         stock, capacity = _storage(self._saved(key), good)
         return {**self._good(good), "prod": 0, "prod_max": 0, "cons": 0, "cons_max": 0, "balance": 0, "imports": None if stock is None else 0,
-                "stock": stock, "capacity": capacity, "shortage": False, "spark": [], "_order": 0, "_run": 0, "_need": 0}
+                "sold": None if stock is None else 0, "stock": stock, "capacity": capacity, "shortage": False, "spark": [], "_order": 0, "_run": 0, "_need": 0}
 
     def _listed(self, key):
         """Goods of an island as shown: shortages first, the largest gap on top, then by name."""
         goods = [g for g in self._figures(key)["goods"].values()
-                 if any(abs(g[k] or 0) >= 0.005 for k in ("prod", "cons", "prod_max", "cons_max", "imports"))]
+                 if any(abs(g[k] or 0) >= 0.005 for k in ("prod", "cons", "prod_max", "cons_max", "imports", "sold"))]
         return sorted(goods, key=lambda g: (not g["shortage"], round(g["_order"], 1) if g["shortage"] else 0,
                                             _sort_name(g["name"])))
 
@@ -442,12 +451,18 @@ class Model:
         first = min((found[k][0][0] for k in ("rates", "stock", "visits") if found[k]), default=clock) - MINUTE
         start = max(clock - length, first) if length else first
         if not found["rates"] + found["stock"] + found["visits"] or start >= clock:
-            return {k: [] for k in ("t", "prod", "cons", "imports", "stock_t", "stock")}
+            return {k: [] for k in ("t", "prod", "cons", "imports", "stock_t", "stock", "deals")}
         step = max(MINUTE, (clock - start) / 400)
         times = [round(clock - i * step) for i in range(int((clock - start) / step) - 1, -1, -1)]
         line = lambda i: _round(resample(smooth([(r[0], r[i], r[3]) for r in found["rates"]]), times, step))
         return {"t": times, "prod": line(1), "cons": line(2), "imports": self._import_curve(found, times),
-                "stock_t": times, "stock": _round(resample(found["stock"], times, step), 1)}
+                "stock_t": times, "stock": _round(resample(found["stock"], times, step), 1), "deals": self._deals(found, start)}
+
+    def _deals(self, found, since):
+        """Purchases (tons > 0) and sales with others, one entry each."""
+        names = self.data.get("traders", {})
+        return [{"t": t, "name": names.get(source[1:]), "tons": tons, "money": money}
+                for t, source, tons, money in found["deals"] if t >= since]
 
     @staticmethod
     def _import_curve(found, times):
@@ -472,7 +487,7 @@ class Model:
         here: False below a good that this island does not make itself, trouble there does not matter."""
         figures, buildings, built = self._one(key, good), self.data["buildings"], self._built(key)
         loop = good in path or len(path) > 9
-        makers = [] if loop else self.makers.get(good, [])
+        makers = [] if loop else self._makers(key, good)
         present = [guid for guid in makers if built.get(guid)]
         used = present or makers[:1]
         inputs = dict.fromkeys(int(g) for guid in used for part in ("in", "fuel") for g in buildings[guid][part])
@@ -484,6 +499,13 @@ class Model:
                 "count": sum(built[g] for g in present), "bottleneck": trouble and not any(t for _, t in below),
                 "inputs": [node for node, _ in below]}, trouble
 
+    def _makers(self, key, good):
+        """Buildings that make a good; those of the island's province if the provinces differ."""
+        session = next((i["session"] for i in self.islands() if i["key"] == key), None)
+        region = self.data.get("regions", {}).get(str(session))
+        makers = self.makers.get(good, [])
+        return [g for g in makers if region in self.data["buildings"][g].get("regions", ())] or makers
+
     def _built(self, key):
         saved = self._saved(key)
         return saved["factories"]["buildings"] if saved else {}
@@ -491,7 +513,7 @@ class Model:
     def _empty(self, key, good):
         """The storage is empty and what comes in is clearly less than its users could take."""
         g = self._one(key, good)
-        return g["stock"] is not None and g["stock"] < NEARLY_EMPTY and g["prod"] + (g["imports"] or 0) < 0.9 * g["_need"]
+        return g["stock"] is not None and g["stock"] < NEARLY_EMPTY and g["prod"] + _came(g["imports"], g["sold"]) < 0.9 * g["_need"]
 
     def _used_by(self, key, good):
         users = {}

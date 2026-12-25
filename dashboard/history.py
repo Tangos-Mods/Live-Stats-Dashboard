@@ -21,6 +21,8 @@ CREATE TABLE IF NOT EXISTS stock (play INTEGER, island INTEGER, t INTEGER, good 
     PRIMARY KEY (play, island, t, good)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS visits (play INTEGER, island INTEGER, t INTEGER, source TEXT, good INTEGER, amount REAL,
     PRIMARY KEY (play, island, t, source, good)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS deals (play INTEGER, island INTEGER, t INTEGER, source TEXT, good INTEGER, money INTEGER,
+    PRIMARY KEY (play, island, t, source, good)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS saves (play INTEGER, t INTEGER, PRIMARY KEY (play, t)) WITHOUT ROWID;
 """
 
@@ -89,6 +91,8 @@ class History:
         # a ship that was still unloading in the last save has moved more by now
         self.db.executemany("INSERT INTO visits VALUES (?,?,?,?,?,?) ON CONFLICT DO UPDATE SET amount = excluded.amount "
                             "WHERE abs(excluded.amount) > abs(amount)", [(*k, v) for k, v in visits.items()])
+        self.db.executemany("INSERT INTO deals VALUES (?,?,?,?,?,?) ON CONFLICT DO UPDATE SET money = max(money, excluded.money)",
+                            [(p, key, t, str(source), int(g), money) for t, source, goods in island["deals"] for g, money in goods.items()])
 
     # ---------------------------------------------------------------- the clock of a play
 
@@ -112,7 +116,7 @@ class History:
         """Forget everything after t: it did not happen in the save that is played now."""
         with self.lock, self.db:
             p = self._id(play)
-            for table in ("rates", "stock", "visits", "saves"):
+            for table in ("rates", "stock", "visits", "deals", "saves"):
                 self.db.execute(f"DELETE FROM {table} WHERE play = ? AND t > ?", (p, t))
             self.db.execute("UPDATE plays SET t = min(t, ?1), merged = min(merged, ?1 / ?2 * ?2) WHERE id = ?3", (t, MERGE, p))
 
@@ -121,7 +125,7 @@ class History:
     def drop(self, play):
         with self.lock, self.db:
             p = self._id(play)
-            for table in ("rates", "stock", "visits", "saves"):
+            for table in ("rates", "stock", "visits", "deals", "saves"):
                 self.db.execute(f"DELETE FROM {table} WHERE play = ?", (p,))
 
     def adopt(self, play, shift=0):
@@ -167,17 +171,28 @@ class History:
                                    "WHERE play = ? AND island = ? AND t >= ? ORDER BY t", (self._id(play), island, since)).fetchall()
 
     def imports(self, play, island, after, until):
-        """{good: tons in minus tons out} of all visits with after < t <= until."""
+        """{good: tons in minus tons out} by own trade routes with after < t <= until."""
+        return self._visited(play, island, after, until, "r%")
+
+    def traded(self, play, island, after, until):
+        """{good: tons bought minus tons sold} with others, who come to the trading post."""
+        return self._visited(play, island, after, until, "t%")
+
+    def _visited(self, play, island, after, until, source):
         with self.lock:
             return dict(self.db.execute("SELECT good, sum(amount) FROM visits WHERE play = ? AND island = ? AND t > ? AND t <= ? "
-                                        "GROUP BY good", (self._id(play), island, after, until)))
+                                        "AND source LIKE ? GROUP BY good", (self._id(play), island, after, until, source)))
 
     def series(self, play, island, good, since=0):
-        """One good: {"rates": [(t, prod, cons, n)], "stock": [(t, amount)], "visits": [(t, amount)], "saves": [t]}."""
+        """One good: {"rates": [(t, prod, cons, n)], "stock": [(t, amount)], "visits": [(t, amount by own routes)], "saves": [t],
+        "deals": [(t, source, amount, money or None)] with others."""
         with self.lock:
             p, one = self._id(play), "FROM {} WHERE play = ? AND island = ? AND t >= ? AND good = ? ORDER BY t"
             args = (p, island, since, good)
-            return {"rates": self.db.execute("SELECT t, prod, cons, n " + one.format("rates"), args).fetchall(),
+            deals = ("SELECT t, source, amount, money FROM visits LEFT JOIN deals USING (play, island, t, source, good) "
+                     "WHERE play = ? AND island = ? AND t >= ? AND good = ? AND source LIKE 't%' ORDER BY t")
+            return {"deals": self.db.execute(deals, args).fetchall(),
+                    "rates": self.db.execute("SELECT t, prod, cons, n " + one.format("rates"), args).fetchall(),
                     "stock": self.db.execute("SELECT t, amount " + one.format("stock"), args).fetchall(),
-                    "visits": self.db.execute("SELECT t, amount " + one.format("visits"), args).fetchall(),
+                    "visits": self.db.execute("SELECT t, CASE WHEN source LIKE 'r%' THEN amount ELSE 0 END " + one.format("visits"), args).fetchall(),
                     "saves": [t for t, in self.db.execute("SELECT t FROM saves WHERE play = ? AND t >= ? ORDER BY t", (p, since))]}

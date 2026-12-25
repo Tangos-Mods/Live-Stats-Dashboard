@@ -111,9 +111,10 @@ def good_row(good, scenario):
         spark = []
     if scenario == "nosave":
         imports = stock = capacity = None
+    sold = None if stock is None else {2174: 42, 2137: -2}.get(good, 0)
     short = prod + (imports or 0) < cons - .05
     return {"id": good, "name": name, "icon": icon, "prod": prod, "prod_max": prod_max, "cons": cons, "cons_max": cons_max,
-            "balance": round(prod - cons, 2), "imports": imports, "stock": stock, "capacity": capacity, "shortage": short, "spark": spark}
+            "balance": round(prod - cons, 2), "imports": imports, "sold": sold, "stock": stock, "capacity": capacity, "shortage": short, "spark": spark}
 
 
 def goods_of(island, scenario):
@@ -192,7 +193,10 @@ def detail(good, span, scenario):
         stock_t = [x for x in t if x <= CLOCK - 180_000]
     stock = [round(min(600, max(0, wave(good, x, row["stock"], 60)))) for x in stock_t]
     used = [{"building": b, "count": 1 + g % 9, "out": ref(g, scenario)} for g, (b, need) in RECIPES.items() if good in need]
-    return {"good": row, "clock": CLOCK, "curve": {"t": t, "prod": prod, "cons": cons, "imports": imports, "stock_t": stock_t, "stock": stock},
+    return {"good": row, "clock": CLOCK, "curve": {"t": t, "prod": prod, "cons": cons, "imports": imports, "stock_t": stock_t, "stock": stock,
+                                                "deals": [{"t": x, "name": name, "tons": tons, "money": money} for x, name, tons, money in (
+                                                    (CLOCK - 2_700_000, "Procurator", -42, 384), (CLOCK - 900_000, "Athr Iorgwyn", 20, 510),
+                                                    (CLOCK - 420_000, "Procurator", -8, 70)) if row["sold"] is not None and x >= t[0]] if t else []},
             "chain": {"node": node(good, scenario), "used_by": used}}
 
 

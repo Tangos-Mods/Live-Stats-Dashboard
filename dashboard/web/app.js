@@ -21,7 +21,7 @@ const TEXTS = {
     ago: v => `vor ${v}`, now: 'jetzt', follow: 'Folgen', short: n => `Mangel bei ${n} ${n === 1 ? 'Ware' : 'Waren'}`,
     error: 'Fehler, siehe dashboard.log', noGame: 'Anno läuft nicht', paused: 'Pause', live: 'Live', autosave: 'Autosave',
     noCurve: 'kein Verlauf', noCurveYet: 'Noch kein Verlauf', of: (a, b) => `${a} von ${b} t`, ofRoom: b => ` von ${b} t`,
-    good: 'Ware', production: 'Produktion', consumption: 'Verbrauch', balance: 'Bilanz', imports: 'Importe', stock: 'Lager', curve: 'Verlauf',
+    good: 'Ware', production: 'Produktion', consumption: 'Verbrauch', balance: 'Bilanz', imports: 'Importe', sales: 'Verkauf', bought: 'gekauft', purchase: 'Kauf', money: 'Geld ', unknown: 'unbekannt', soldTo: n => `verkauft an ${n}`, boughtFrom: n => `gekauft von ${n}`, lately: 'in den letzten 30 Minuten', stock: 'Lager', curve: 'Verlauf',
     noFigures: 'Noch keine Zahlen', pick: 'Wähle oben eine Insel', noGoods: 'Noch keine Waren',
     shortage: 'Mangel', shortages: n => `Mangel (${n})`, supplied: n => `Versorgt (${n})`, allSupplied: n => `Alles versorgt (${n})`,
     arrows: 'Pfeiltasten zeigen einzelne Werte.', both: 'Produktion und Verbrauch', perMinute: 'in t/min', inTons: 'in t', room: 'Platz',
@@ -34,7 +34,7 @@ const TEXTS = {
     ago: v => `${v} ago`, now: 'now', follow: 'Follow', short: n => `Shortage of ${n} ${n === 1 ? 'good' : 'goods'}`,
     error: 'Error, see dashboard.log', noGame: 'Anno is not running', paused: 'Paused', live: 'Live', autosave: 'Autosave',
     noCurve: 'no history', noCurveYet: 'No history yet', of: (a, b) => `${a} of ${b} t`, ofRoom: b => ` of ${b} t`,
-    good: 'Good', production: 'Production', consumption: 'Consumption', balance: 'Balance', imports: 'Imports', stock: 'Storage', curve: 'History',
+    good: 'Good', production: 'Production', consumption: 'Consumption', balance: 'Balance', imports: 'Imports', sales: 'Sales', money: 'money ', bought: 'bought', lately: 'in the last 30 minutes', stock: 'Storage', curve: 'History',
     noFigures: 'No figures yet', pick: 'Select an island above', noGoods: 'No goods yet',
     shortage: 'Shortage', shortages: n => `Shortage (${n})`, supplied: n => `Supplied (${n})`, allSupplied: n => `All supplied (${n})`,
     arrows: 'Arrow keys show single values.', both: 'Production and consumption', perMinute: 'in t/min', inTons: 'in t', room: 'Capacity',
@@ -252,6 +252,8 @@ const none = v => el('span', { class: 'muted' }, v == null ? '–' : '0');
 const pair = (v, max) => !v && !max ? none(v) : el('span', {}, rate(v), el('span', { class: 'max' }, '/' + rate(max)));
 const meter = (part, kind) => el('div', { class: 'meter' }, el('i', { class: kind, style: { width: 100 * Math.min(1, Math.max(0, part || 0)) + '%' } }));
 const plain = v => v && round(v) ? el('span', {}, rate(v)) : none(v);
+// tons sold to others, not a rate; below zero: bought from them
+const sales = v => v ? el('span', {}, v > 0 ? `${tons(v)} t` : `${L.bought} ${tons(-v)} t`) : none(v);
 const balance = v => el('span', { class: 'bal' }, el('span', { class: sign(v) }, signed(v)),
   el('span', { class: 'band ' + sign(v) }, sign(v) && sym(sign(v) === 'pos' ? 'up' : 'down')));
 
@@ -290,16 +292,17 @@ function goodRow(g, open) {
     el('td', {}, pair(g.cons, g.cons_max), g.cons_max > 0 && meter(g.cons / g.cons_max, 'cons')),
     el('td', {}, balance(g.balance)),
     el('td', {}, plain(g.imports)),
+    el('td', {}, sales(g.sold)),
     g.capacity ? el('td', { title: L.of(tons(g.stock), tons(g.capacity)) }, tons(g.stock), meter(g.stock / g.capacity)) : el('td', {}, tons(g.stock)),
     el('td', {}, spark(g.spark)));
 }
 
 function table(rows) {
-  const head = (symbol, name) => el('th', { scope: 'col' }, sym(symbol), ' ' + name);
+  const head = (symbol, name, hint) => el('th', { scope: 'col', title: hint }, sym(symbol), ' ' + name);
   return el('table', { class: 'goods' },
-    el('colgroup', {}, ['name', 'pair', 'pair', 'bal', 'imp', 'sto', 'cur'].map(c => el('col', { class: 'c-' + c }))),
+    el('colgroup', {}, ['name', 'pair', 'pair', 'bal', 'imp', 'sold', 'sto', 'cur'].map(c => el('col', { class: 'c-' + c }))),
     el('thead', {}, el('tr', {}, el('th', { scope: 'col' }, L.good), head('gear', L.production), head('shop', L.consumption),
-      head('balance', L.balance), head('ship', L.imports), head('store', L.stock), head('curve', L.curve))),
+      head('balance', L.balance), head('ship', L.imports), head('coin', L.sales, L.lately), head('store', L.stock), head('curve', L.curve))),
     el('tbody', {}, rows));
 }
 
@@ -317,7 +320,7 @@ function renderList() {
   const empty = message();
   if (empty) return update(list, empty);
   const goods = state.island.goods, short = goods.filter(g => g.shortage), rest = goods.filter(g => !g.shortage);
-  const title = (symbol, text) => el('tr', { class: 'head' }, el('td', { colspan: 7 }, symbol && sym(symbol), ` ${text}`));
+  const title = (symbol, text) => el('tr', { class: 'head' }, el('td', { colspan: 8 }, symbol && sym(symbol), ` ${text}`));
   const rows = [
     ...short.length ? [title('warn', L.shortages(short.length)), ...short.map(g => goodRow(g, open))] : [],
     ...rest.length ? [title('', short.length ? L.supplied(rest.length) : L.allSupplied(rest.length)), ...rest.map(g => goodRow(g, open))] : [],
@@ -346,7 +349,7 @@ function ticks(lo, hi, count) {
 }
 
 /** Line chart on one axis. series: [{name, color, v}], all on the times t. limit: optional dashed line {name, value}. */
-function chart({ title, unit, series, t, from, to, height, format, limit, mark }) {
+function chart({ title, unit, series, t, from, to, height, format, limit, mark, deals = [] }) {
   const caption = el('figcaption', {}, el('span', {}, title, el('span', { class: 'muted' }, ` ${unit}`)),
     series.length > 1 && series.map(s => el('span', { class: 'key' }, el('i', { style: { background: s.color } }), s.name)));
   const known = series.flatMap(s => s.v).filter(v => v != null);
@@ -396,6 +399,18 @@ function chart({ title, unit, series, t, from, to, height, format, limit, mark }
   const tip = el('div', { class: 'tip', hidden: '' });
   const seen = t.map((_, i) => i).filter(i => t[i] >= from && series.some(s => s.v[i] != null));
   let at = -1;
+  const nearest = x => seen.reduce((best, i, n) => Math.abs(X(t[i]) - x) < Math.abs(X(t[seen[best]]) - x) ? n : best, 0);
+  // trades with others: a marker on the line at the nearest value, their figures in the tooltip
+  const trades = deals.filter(d => d.t >= from && seen.length).map(d => ({ ...d, n: nearest(X(d.t)) }));
+  const shape = d => 'deal ' + (d.tons < 0 ? 'sold' : 'bought');
+  for (const d of trades) {
+    const i = seen[d.n];
+    svg.append(el('path', { class: shape(d), d: `M${X(t[i])} ${Y(series[0].v[i]) - 7}l7 7l-7 7l-7 -7z` }));
+  }
+  if (trades.length) caption.append(...[[true, L.sales], [false, L.purchase]].filter(([sold]) => trades.some(d => d.tons < 0 === sold))
+    .map(([sold, name]) => el('span', { class: 'key' }, el('b', { class: shape({ tons: sold ? -1 : 1 }) }), name)));
+  const trade = d => el('div', {}, el('b', { class: shape(d) }), el('b', {}, `${tons(Math.abs(d.tons))} t`),
+    (d.tons < 0 ? L.soldTo : L.boughtFrom)(d.name || L.unknown), d.money != null && el('b', {}, el('span', { class: 'coin', role: 'img', 'aria-label': L.money }), whole.format(d.money)));
   const show = n => {
     at = n;
     const i = seen[n], x = X(t[i]);
@@ -404,7 +419,7 @@ function chart({ title, unit, series, t, from, to, height, format, limit, mark }
       dots[k].setAttribute('visibility', s.v[i] == null ? 'hidden' : 'visible');
       if (s.v[i] != null) { dots[k].setAttribute('cx', x); dots[k].setAttribute('cy', Y(s.v[i])); }
     });
-    tip.replaceChildren(gameTime(to - t[i]), ...series.map(s => el('div', {}, el('i', { style: { background: s.color } }), el('b', {}, format(s.v[i])), s.name)));
+    tip.replaceChildren(gameTime(to - t[i]), ...series.map(s => el('div', {}, el('i', { style: { background: s.color } }), el('b', {}, format(s.v[i])), s.name)), ...trades.filter(d => d.n === n).map(trade));
     tip.hidden = false;
     Object.assign(tip.style, x > left + w * .6 ? { left: 'auto', right: W - x + 14 + 'px' } : { right: 'auto', left: x + 14 + 'px' }, { top: top + 34 + 'px' });
   };
@@ -412,7 +427,8 @@ function chart({ title, unit, series, t, from, to, height, format, limit, mark }
   svg.append(cross, ...dots);
   svg.addEventListener('pointermove', e => {
     const x = (e.clientX - svg.getBoundingClientRect().left);
-    show(seen.reduce((best, i, n) => Math.abs(X(t[i]) - x) < Math.abs(X(t[seen[best]]) - x) ? n : best, 0));
+    const off = d => Math.abs(X(t[seen[d.n]]) - x), hit = trades.filter(d => off(d) <= 7).sort((a, b) => off(a) - off(b))[0];
+    show(hit ? hit.n : nearest(x));                          // a marker is easier to hit than a value
   });
   svg.addEventListener('pointerleave', hide);
   svg.addEventListener('blur', hide);
@@ -439,7 +455,7 @@ function charts() {
   return [
     chart({ title: L.both, unit: L.perMinute, series, t: c.t, from, to, height: 220, format: rate, mark: `${curveId} 0` }),
     chart({ title: L.stock, unit: L.inTons, series: [{ name: L.stock, color: css('stock'), v: c.stock }], t: c.stock_t, from, to, height: 120, format: tons, mark: `${curveId} 1`,
-      limit: good.capacity && { name: L.room, value: good.capacity } }),
+      limit: good.capacity && { name: L.room, value: good.capacity }, deals: c.deals }),
   ];
 }
 
@@ -467,7 +483,8 @@ function renderDetail() {
     el('div', { class: 'dhead' }, icon(g), el('h2', { class: 'cut', title: g.name }, g.name), g.shortage && el('span', { class: 'badge' }, sym('warn'), L.shortage), close),
     el('dl', { class: 'tiles' },
       tile('gear', L.production, pair(g.prod, g.prod_max)), tile('shop', L.consumption, pair(g.cons, g.cons_max)), tile('balance', L.balance, balance(g.balance)),
-      tile('ship', L.imports, plain(g.imports)), tile('store', L.stock, [tons(g.stock), g.capacity && el('small', {}, L.ofRoom(tons(g.capacity)))])),
+      tile('ship', L.imports, plain(g.imports)), tile('coin', `${L.sales} (30 min)`, sales(g.sold)),
+      tile('store', L.stock, [tons(g.stock), g.capacity && el('small', {}, L.ofRoom(tons(g.capacity)))])),
     el('div', { class: 'ranges' }, Object.entries(L.ranges).map(([key, name]) => el('button', { 'aria-pressed': String(key === range), onclick: () => go({ range: key }) }, name))),
     ...charts(),
     el('h3', {}, L.chain), el('div', { class: 'chain' }, titles(), el('ul', {}, tree(chain.node, true))),

@@ -5,8 +5,8 @@ from pathlib import Path
 from tests import mock_server
 
 WEB = mock_server.WEB
-GOOD = {"id", "name", "icon", "prod", "prod_max", "cons", "cons_max", "balance", "imports", "stock", "capacity", "shortage", "spark"}
-REF = GOOD - {"stock", "capacity", "spark"}
+GOOD = {"id", "name", "icon", "prod", "prod_max", "cons", "cons_max", "balance", "imports", "sold", "stock", "capacity", "shortage", "spark"}
+REF = GOOD - {"sold", "stock", "capacity", "spark"}
 BROWSERS = [Path(os.environ.get(root, "")) / path for root in ("ProgramFiles", "ProgramFiles(x86)", "LocalAppData")
             for path in ("Google/Chrome/Application/chrome.exe", "Microsoft/Edge/Application/msedge.exe")]
 BROWSER = next((b for b in BROWSERS if b.is_file()), None)
@@ -35,7 +35,7 @@ class WebTest(unittest.TestCase):
         for text in (html, js, css):
             self.assertEqual(set(re.findall(r"https?://[^'\"\s)]+", text)) - {"http://www.w3.org/2000/svg"}, set())
         for name in re.findall(r'(?:href|src)="([\w./-]+)"', html) + re.findall(r"url\(([\w./-]+)\)", css):
-            self.assertTrue((WEB / name).is_file() or name.startswith("fonts/"), name)      # the font comes from the game
+            self.assertTrue((WEB / name).is_file() or name.startswith(("fonts/", "icons/")), name)   # font and icons come from the game
         self.assertNotRegex(js, r"innerHTML|outerHTML|insertAdjacentHTML|\beval\(")      # names from the game are data
         symbols = set(re.findall(r'<symbol id="(\w+)"', html))
         used = set(re.findall(r"sym\('(\w+)'\)|tile\('(\w+)'|head\('(\w+)'", js))

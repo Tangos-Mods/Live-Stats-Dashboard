@@ -26,7 +26,7 @@ Start it before the game or while you play. It ends by itself when you quit the 
 
 ## Good to know
 
-- Production, consumption and storage are live. **Imports come from the autosaves**, so they are only as recent as your last autosave.
+- Production, consumption and storage are live. **Imports and sales come from the autosaves**, so they are only as recent as your last autosave. Imports count your own trade routes in t per minute. Sales are what went to others in the last 30 minutes, as tons; they are not part of the balance and never cause a shortage. In the storage curve a diamond marks every purchase and sale; hover it to see with whom, how much and for how much money.
 - Rates are in tonnes per minute. “4.0/5.6” means 4.0 now, 5.6 with every building at full output. Paused buildings and buildings without workers count towards the second number.
 - Boosts that change what residences consume, and extra goods from boosts, are not included.
 - Without the mod, the dashboard only has the figures from your autosaves.
@@ -52,7 +52,7 @@ With Python 3.12 (64 bit, from python.org) and Pillow on Windows:
 
 ```
 python dashboard/dashboard.pyw            # run it
-python tools/build.py 1.0.0               # build the EXE into dist/
+python tools/build.py 1.1.0               # build the EXE into dist/
 cd dashboard && python -m unittest discover -s tests
 ```
 

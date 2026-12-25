@@ -62,6 +62,13 @@ class MadeUp(unittest.TestCase):
         self.assertEqual([goods for _, goods in history], [{'5': 6}, {'5': 12}])
         self.assertEqual(savegame._stock_history({6: [0, 0]}, 125_000), [])
 
+    def test_deals(self):
+        raw = [{'id': 'r3', 'goods': [[7, -5]], 'ExecutionTime': 20, 'Finalized': 1},          # own route: no money
+               {'id': 't8', 'goods': [[savegame.MONEY, 90], [7, -4, 60], [6, -1, 30]], 'ExecutionTime': 10, 'Finalized': 1},
+               {'id': 't8', 'goods': [[savegame.MONEY, 15], [7, -1, 15]], 'ExecutionTime': 10, 'Finalized': 1},
+               {'id': 't9', 'goods': [[7, 4, 80]], 'ExecutionTime': 30, 'Finalized': 0}]       # still going on
+        self.assertEqual(savegame._deals(raw), [[10, 't8', {'7': 75, '6': 30}]])
+
     def test_visits(self):
         raw = [{'id': 'r3', 'goods': [[7, -5], [savegame.MONEY, 90]], 'ExecutionTime': 20, 'Finalized': 1},
                {'id': 'r3', 'goods': [[7, 9]], 'ExecutionTime': 20, 'Finalized': 1},        # second ship, same moment

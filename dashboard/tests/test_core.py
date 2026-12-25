@@ -46,7 +46,7 @@ DATA = {
         "5": {"name": "Holzfäller", "cycle_ms": 60000, "out": {"2077": 1}, "in": {}, "fuel": {}},
         "6": {"name": "Kohlemine", "cycle_ms": 60000, "out": {"2085": 4}, "in": {}, "fuel": {"2149": 1}},
         "7": {"name": "Ölpresse", "cycle_ms": 60000, "out": {"2149": 1}, "in": {}, "fuel": {"2085": 0.5}}},
-    "texts": {}, "sessions": {"3245": "Latium", "6627": "Albion"}}
+    "texts": {}, "sessions": {"3245": "Latium", "6627": "Albion"}, "traders": {"27079": "Prokurator"}}
 
 
 def message(key, t, goods, name="Silvanium", session=3245):
@@ -54,11 +54,12 @@ def message(key, t, goods, name="Silvanium", session=3245):
             "goods": {g: [*v, *(v if len(v) == 2 else ())][:4] + [1] for g, v in goods.items()}}
 
 
-def saved_island(key=A, name="Silvanium", session=3245, capacity=600, stock=None, stock_history=(), visits=(), history=(), **factories):
+def saved_island(key=A, name="Silvanium", session=3245, capacity=600, stock=None, stock_history=(), visits=(), history=(), deals=(), **factories):
     empty = {k: {} for k in ("out_now", "in_now", "out_max", "in_max", "paused_out", "paused_in", "buildings")}
     text = lambda d: {str(k): v for k, v in d.items()}
     return {"key": key, "session": session, "name": name, "capacity": capacity, "stock": text(stock or {}),
             "stock_history": [[t, text(g)] for t, g in stock_history], "visits": [[t, s, text(g)] for t, s, g in visits],
+            "deals": [[t, s, text(g)] for t, s, g in deals],
             "history": [[t, text(g)] for t, g in history], "factories": {**empty, **{k: text(v) for k, v in factories.items()}}}
 
 
@@ -115,6 +116,38 @@ class Figures(Base):
         self.assertEqual([g["id"] for g in self.listed()], [BREAD])         # money is no good
         self.model.on_pipe(message(A, clock + 9 * M, {BREAD: (0, 1)}), 1540)    # later live figures do not move the window
         self.assertEqual(self.figures(BREAD)["imports"], 1.0)
+
+    def test_sales_to_others_are_no_imports(self):
+        clock = 5 * HOUR
+        self.model.on_save(saved(clock, 1000, saved_island(visits=[
+            (clock - 10 * M, "r1", {BREAD: 30}), (clock - 5 * M, "t27079", {BREAD: -42, COAL: -6})], stock={BREAD: 100})))
+        self.assertEqual((self.figures(BREAD)["imports"], self.figures(BREAD)["sold"]), (1.0, 42))
+        self.assertEqual((self.figures(COAL)["imports"], self.figures(COAL)["sold"]), (0, 6))       # listed although only sold
+        curve = self.model.good(A, BREAD, "15m")["curve"]
+        self.assertNotIn(-0.4, curve["imports"])                            # 30 by route, not 30 - 42
+
+    def test_the_curve_says_who_traded_what_for_how_much(self):
+        clock = 5 * HOUR
+        self.model.on_save(saved(clock, 1000, saved_island(
+            visits=[(clock - HOUR, "t27079", {BREAD: 8}), (clock - 10 * M, "r1", {BREAD: 30}), (clock - 5 * M, "t27079", {BREAD: -42}),
+                    (clock - M, "t5", {BREAD: -2})],
+            deals=[(clock - HOUR, "t27079", {BREAD: 90}), (clock - 5 * M, "t27079", {BREAD: 384})], stock={BREAD: 100})))
+        curve = lambda span: self.model.good(A, BREAD, span)["curve"]["deals"]
+        self.assertEqual(curve("15m"), [{"t": clock - 5 * M, "name": "Prokurator", "tons": -42, "money": 384},
+                                        {"t": clock - M, "name": None, "tons": -2, "money": None}])      # unknown: no price, no name
+        self.assertEqual(curve("4h")[0], {"t": clock - HOUR, "name": "Prokurator", "tons": 8, "money": 90})
+        self.history.rewind("1-1", clock - 2 * M)
+        self.assertEqual(self.count("deals", where=f"deals.t > {clock - 2 * M}"), 0)
+
+    def test_sales_cause_no_shortage_but_purchases_end_one(self):
+        clock = 5 * HOUR
+        for i, (prod, cons, tons, expected) in enumerate(((2, 2, -60, False), (1, 2, 30, False), (1, 2, 0, True))):
+            with self.subTest(tons=tons):
+                self.model.forget_play()
+                self.model.on_save(saved(clock, 1000, saved_island(
+                    stock={BREAD: 100}, visits=[(clock - M, "t1", {BREAD: tons})], history=[(clock - M, {BREAD: (prod, cons, 100)})]),
+                    play=f"play {i}"))
+                self.assertIs(self.figures(BREAD)["shortage"], expected)
 
     def test_shortage(self):
         clock = 5 * HOUR
@@ -479,7 +512,7 @@ class Curves(Base):
             answer = self.model.good(A, BREAD, span)
             curve = answer["curve"]
             with self.subTest(span=span):
-                self.assertEqual({len(v) for v in curve.values()}, {count})
+                self.assertEqual({len(v) for k, v in curve.items() if k != "deals"}, {count})
                 self.assertEqual((curve["t"][-1], curve["prod"][-1], curve["cons"][-1], curve["stock"][-1]), (clock, 2, 3, 50))
                 self.assertEqual(curve["imports"][-1], 0)
         self.assertEqual({v for t, v in zip(curve["t"], curve["prod"]) if 41 * HOUR < t < 49 * HOUR}, {None})
@@ -541,6 +574,15 @@ class Chain(Base):
     def test_two_kinds_of_makers(self):
         node = self.chain(COAL, buildings={4: 2, 6: 1})["node"]
         self.assertEqual((node["building"], node["count"], [i["good"]["name"] for i in node["inputs"]]), ("Köhler / Kohlemine", 3, ["Holz", "Öl"]))
+
+    def test_maker_of_the_province(self):
+        """Latium and Albion make the same good from different things."""
+        buildings = {"1": {"name": "Töpfer", "out": {"2137": 1}, "in": {"2069": 1}, "fuel": {}, "regions": ["Roman"]},
+                     "2": {"name": "Töpfer", "out": {"2137": 1}, "in": {"2077": 1}, "fuel": {}, "regions": ["Celtic"]}}
+        self.model.set_data({**DATA, "buildings": buildings, "regions": {"3245": "Roman", "6627": "Celtic"}})
+        self.model.on_save(saved(HOUR, 1000, saved_island(A, session=6627), saved_island(B, "Roma", 3245)))
+        inputs = lambda key: [i["good"]["name"] for i in self.model.good(key, BREAD, "1h")["chain"]["node"]["inputs"]]
+        self.assertEqual((inputs(A), inputs(B)), (["Holz"], ["Weizen"]))
 
 
 class Islands(Base):
