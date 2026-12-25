@@ -1,7 +1,7 @@
-"""Builds the download for the releases: python tools/build.py <version> -> dist/Live-Stats-Dashboard-Windows.zip
+"""Builds the download for the releases: python tools/build.py <version> -> dist/Live-Stats-Dashboard.exe
 
-Needs Windows, Python 3.12 from python.org (64 bit) and Pillow. The ZIP holds the dashboard, a small launcher and just enough
-of this Python to run it, so nobody has to install anything. It contains no files of the game.
+Needs Windows, Python 3.12 from python.org (64 bit) and Pillow. The EXE is a small launcher that carries the dashboard and just
+enough of this Python to run it, so nobody has to install anything. It contains no files of the game.
 """
 import html
 import importlib.metadata
@@ -20,7 +20,6 @@ import PIL
 ROOT = Path(__file__).resolve().parent.parent
 PYTHON, PILLOW = Path(sys.base_prefix), Path(PIL.__file__).parent
 COMPILER = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
-NAME = "Live Stats Dashboard"
 TAG = f"python{sys.version_info.major}{sys.version_info.minor}"
 PROGRAM = ("pythonw.exe", f"{TAG}.dll", "python3.dll", "vcruntime140.dll", "vcruntime140_1.dll")
 MODULES = ("_ctypes.pyd", "libffi-8.dll", "_sqlite3.pyd", "sqlite3.dll", "_socket.pyd", "select.pyd", "_queue.pyd", "_elementtree.pyd",
@@ -66,25 +65,28 @@ def main(version):
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         sys.exit("version must look like 1.2.3")
     dist = ROOT / "dist"
-    folder = dist / NAME
+    folder = dist / "payload"                                   # what the EXE unpacks on the user's PC
     shutil.rmtree(folder, ignore_errors=True)
     app = folder / "app"
     shutil.copytree(ROOT / "dashboard", app, ignore=lambda path, names: (
         {"data", "tests", "icons", "fonts", "__pycache__"} & set(names)))        # own figures and files of the game stay here
     runtime(folder / "runtime")
-    source = dist / "launcher.cs"
-    source.write_text((ROOT / "tools/launcher.cs").read_text("utf-8").replace("@VERSION@", version), "utf-8-sig")
-    subprocess.run([COMPILER, "/nologo", "/target:winexe", "/optimize", f"/win32icon:{app / 'web/app.ico'}", "/reference:System.Windows.Forms.dll",
-                    f"/out:{folder / (NAME + '.exe')}", source], check=True)
-    source.unlink()
-    (folder / "README.txt").write_text((ROOT / "tools/README.txt").read_text("utf-8"), "utf-8-sig")     # for Notepad
     shutil.copy(ROOT / "LICENSE", folder / "LICENSE.txt")
-    package = dist / "Live-Stats-Dashboard-Windows.zip"          # the same name in every release: mod.io links to it
-    with zipfile.ZipFile(package, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+    payload = dist / "payload.zip"
+    with zipfile.ZipFile(payload, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for file in sorted(folder.rglob("*")):
             if file.is_file():
-                z.write(file, file.relative_to(dist).as_posix())
-    print(f"{package}: {package.stat().st_size / 1e6:.1f} MB")
+                z.write(file, file.relative_to(folder).as_posix())
+    source = dist / "launcher.cs"
+    source.write_text((ROOT / "tools/launcher.cs").read_text("utf-8").replace("@VERSION@", version), "utf-8-sig")
+    program = dist / "Live-Stats-Dashboard.exe"                 # the same name in every release: mod.io links to it
+    subprocess.run([COMPILER, "/nologo", "/target:winexe", "/optimize", f"/win32icon:{app / 'web/app.ico'}", f"/resource:{payload},payload.zip",
+                    "/reference:System.Windows.Forms.dll", "/reference:System.IO.Compression.dll",
+                    "/reference:System.IO.Compression.FileSystem.dll", f"/out:{program}", source], check=True)
+    source.unlink()
+    payload.unlink()
+    shutil.rmtree(folder)
+    print(f"{program}: {program.stat().st_size / 1e6:.1f} MB")
 
 
 if __name__ == "__main__":

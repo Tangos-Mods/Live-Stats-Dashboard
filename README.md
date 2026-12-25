@@ -9,16 +9,18 @@ The goods of your Anno 117 island on your second monitor: production, consumptio
 - Click a good for its history, its production chain and the bottleneck in it.
 - English and German. The names of the goods come in the language set for the game in Ubisoft Connect.
 
+![All goods of an island at a glance, shortages first](docs/goods-english.png)
+
 ## Installation
 
 You need Windows 10 or 11 and two parts:
 
-1. **The mod** sends the figures. Get “Live Stats Dashboard (Tango)” for Anno 117 from [mod.io](https://mod.io/g/anno-117-pax-romana), then restart the game.
-2. **The dashboard** shows them. Download **Live-Stats-Dashboard-Windows.zip** from the [releases](../../releases/latest), extract the whole ZIP and start **Live Stats Dashboard.exe**.
+1. **The mod** sends the figures. Get “Live Stats Dashboard (Tango)” for Anno 117 from [mod.io](https://mod.io/g/anno-117-pax-romana/m/live-stats-dashboard-tango), then restart the game.
+2. **The dashboard** shows them. Download **Live-Stats-Dashboard.exe** from the [releases](../../releases/latest) and start it. It is a single file, there is nothing to extract.
 
 Nothing else has to be installed. Windows may warn you at the first start because the program is not signed: *More info* › *Run anyway*. If Smart App Control is switched on in Windows 11, it blocks the program without that choice.
 
-The first start takes about ten seconds because the dashboard reads the names, icons and font from your installed game. The window opens on your second monitor if there is one. With Chrome, Edge or another Chromium browser as the default it is a window of its own, otherwise a tab in your browser.
+The first start takes about ten seconds because the program unpacks itself and the dashboard reads the names, icons and font from your installed game. The window opens on your second monitor if there is one. With Chrome, Edge or another Chromium browser as the default it is a window of its own, otherwise a tab in your browser.
 
 Start it before the game or while you play. It ends by itself when you quit the game. Closing the window does not end it; start the EXE again to get the window back. Without the game it ends after 30 minutes.
 
@@ -35,9 +37,9 @@ Start it before the game or while you play. It ends by itself when you quit the 
 
 The dashboard only reads: the game's log, your savegames, the installed game files and the island name shown at the top of the game window. It changes none of them, and its page can only be opened on your own PC. The dashboard itself sends nothing to the internet. The window is your own browser with a separate profile, and the browser may contact its maker as usual.
 
-History, log and browser profile are in `%LOCALAPPDATA%\Live Stats Dashboard`.
+History, log, browser profile and the unpacked program are in `%LOCALAPPDATA%\Live Stats Dashboard`.
 
-Before you **update** or **uninstall**, quit the game and wait half a minute. For an update, replace the folder with the new version; your history stays. To uninstall, delete the program folder and `%LOCALAPPDATA%\Live Stats Dashboard`, and remove the mod.
+Before you **update** or **uninstall**, quit the game and wait half a minute. For an update, replace the EXE with the new one; your history stays. To uninstall, delete the EXE and `%LOCALAPPDATA%\Live Stats Dashboard`, and remove the mod.
 
 ## Problems
 
@@ -50,7 +52,7 @@ With Python 3.12 (64 bit, from python.org) and Pillow on Windows:
 
 ```
 python dashboard/dashboard.pyw            # run it
-python tools/build.py 1.0.0               # build the ZIP into dist/
+python tools/build.py 1.0.0               # build the EXE into dist/
 cd dashboard && python -m unittest discover -s tests
 ```
 
@@ -66,6 +68,6 @@ Tests that need the game or recorded savegames are skipped if those are missing.
 
 [GPL-3.0](LICENSE), copyright (c) 2026 Pankraz01 (Tango). You may use, change and share it. Whoever shares it, changed or not, has to do so under the same licence and make the source code available.
 
-The download also contains [Python](https://www.python.org) and [Pillow](https://python-pillow.org), their licences are in the `runtime` folder.
+The EXE also contains [Python](https://www.python.org) and [Pillow](https://python-pillow.org). Both are unchanged, except that unused parts are left out and the library is compiled to byte code. Their licences are unpacked with them into `%LOCALAPPDATA%\Live Stats Dashboard\program`.
 
 This is a fan project, not made, supported or endorsed by Ubisoft. Anno and its pictures, including those in the screenshots, belong to Ubisoft and are not covered by this licence. Neither this repository nor the download contains game files.
