@@ -39,6 +39,16 @@ if DBF == nil then
     return up * rest
   end
 
+  -- missing trees or fields stay missing until the player adds some, so they lower what is possible
+  local function land(f)
+    local part = 1
+    for _, k in ipairs(table.pack("FreeAreaProductivityFactor", "FarmfieldProductivityFactor")) do
+      local v = try(function() return f[k] end)
+      if v and v > 0 and v < 1 then part = part * v end
+    end
+    return part
+  end
+
   -- factories: only those of the area, count: houses per type; both are looked up if they are not given
   DBC = function(area, factories, count)
     local id = tostring(area.ID)
@@ -54,7 +64,7 @@ if DBF == nil then
         local base = 60000 / f.CycleTime
         local cur, avg, max = base * f.CurrentProductivity, base * f.Productivity, 0
         -- "possible" is the full rate including boosts, also for paused, understaffed or ill buildings
-        max = base * boost(f)
+        max = base * boost(f) * land(f)
         if f.RelativeCycleTime > 0 then max = math.max(max, 60000 / f.RelativeCycleTime) end
         if try(function() return o.Pausable.IsPaused end) == true then cur = 0 avg = 0 end
         for _, p in pairs(Static.Factory.GetOutputs(o.GUID)) do
@@ -155,24 +165,27 @@ if DBF == nil then
 
     local gen, con = c.gen[g] or 0, c.con[g] or 0
     local genMax, conMax = math.max(gen, c.genMax[g] or 0), math.max(con, c.conMax[g] or 0)
-    local bal = gen - con
     -- with a full storage producers stop and the stock cannot show what was delivered
     local full = try(function() return area.Economy:GetStorageAmount(g) >= 0.95 * area.Economy:GetStorageCapacity(g) end) == true
+
+    -- What the stock did beyond production and consumption came in or went out by ship, trade or construction.
+    local ship = try(function() return require("qol-stats-tango").rate(id, g) end)
+    if ship == nil and not (full and genMax > 0) then
+      -- no record yet, for instance just after loading: the game only gives the trend as a whole number
+      ship = try(function() return area.Economy:GetStorageTrend(g) - (c.flow[g] or 0) end)
+      if ship and math.abs(ship) < 0.75 then ship = 0 end
+    end
+    local import = "–"
+    if ship then
+      import = num(ship)
+      if math.abs(ship) < 0.05 then import = "0" elseif ship > 0 then import = "+" .. import end
+    end
+
+    local bal = gen - con + (ship or 0)
     local text = num(bal)
     if bal >= 0.05 then text = "<font color='#6FCF5F'>+" .. text .. "</font>"
     elseif bal <= -0.05 and not full then text = "<font color='#E05A4A'>" .. text .. "</font>"
     elseif bal > -0.05 then text = "0" end
-
-    -- What the stock did beyond production and consumption came in or went out by ship, trade or construction.
-    local import = try(function()
-      if full then return "–" end
-      -- the game only gives the trend as a whole number, so less than 1 is rounding
-      local v = area.Economy:GetStorageTrend(g) - (c.flow[g] or 0)
-      if math.abs(v) < 1 then return "0" end
-      v = math.floor(v + 0.5)
-      if v > 0 then return "+" .. string.format("%d", v) end
-      return string.format("%d", v)
-    end) or "–"
     local kind = 1
     if genMax + conMax < 0.001 then kind = 2 end
     -- the game refreshes the texts before it hides the rows, so hidden rows keep their texts
