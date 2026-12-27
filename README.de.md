@@ -53,7 +53,7 @@ Zum **Aktualisieren** klickst du auf *Aktualisieren*, sobald das Dashboard eine 
 
 ## Lizenz
 
-[GPL-3.0](LICENSE), Copyright (c) 2026 Pankraz01 (Tango). Du darfst das Projekt nutzen, ändern und weitergeben. Wer es weitergibt, ob geändert oder nicht, muss das unter derselben Lizenz tun und den Quellcode zugänglich machen.
+[GPL-3.0](LICENSE), Copyright (c) 2026 Pankraz01 (Tango_CGN). Du darfst das Projekt nutzen, ändern und weitergeben. Wer es weitergibt, ob geändert oder nicht, muss das unter derselben Lizenz tun und den Quellcode zugänglich machen.
 
 Die EXE enthält außerdem [Python](https://www.python.org) und [Pillow](https://python-pillow.org). Beide sind unverändert, nur ungenutzte Teile fehlen und die Bibliothek ist in Bytecode übersetzt. Ihre Lizenzen werden mit ausgepackt nach `%LOCALAPPDATA%\Live Stats Dashboard\program`.
 

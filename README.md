@@ -67,7 +67,7 @@ Tests that need the game or recorded savegames are skipped if those are missing.
 
 ## Licence
 
-[GPL-3.0](LICENSE), copyright (c) 2026 Pankraz01 (Tango). You may use, change and share it. Whoever shares it, changed or not, has to do so under the same licence and make the source code available.
+[GPL-3.0](LICENSE), copyright (c) 2026 Pankraz01 (Tango_CGN). You may use, change and share it. Whoever shares it, changed or not, has to do so under the same licence and make the source code available.
 
 The EXE also contains [Python](https://www.python.org) and [Pillow](https://python-pillow.org). Both are unchanged, except that unused parts are left out and the library is compiled to byte code. Their licences are unpacked with them into `%LOCALAPPDATA%\Live Stats Dashboard\program`.
 

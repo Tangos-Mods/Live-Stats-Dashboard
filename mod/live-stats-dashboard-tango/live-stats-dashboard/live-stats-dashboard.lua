@@ -1,4 +1,4 @@
--- Copyright (c) 2026 Pankraz01 (Tango). GPL-3.0, see LICENSE.txt. Source: https://github.com/Tangos-Mods/Live-Stats-Dashboard
+-- Copyright (c) 2026 Pankraz01 (Tango_CGN). GPL-3.0, see LICENSE.txt. Source: https://github.com/Tangos-Mods/Live-Stats-Dashboard
 if DBC == nil then
   local function try(f) local ok, v = pcall(f) if ok then return v end return nil end
   local function add(t, k, v) t[k] = (t[k] or 0) + v end
