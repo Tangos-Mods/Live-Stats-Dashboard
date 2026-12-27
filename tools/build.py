@@ -20,6 +20,7 @@ import PIL
 ROOT = Path(__file__).resolve().parent.parent
 PYTHON, PILLOW = Path(sys.base_prefix), Path(PIL.__file__).parent
 COMPILER = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+LATEST = "https://api.github.com/repos/Tangos-Mods/Live-Stats-Dashboard/releases/latest"       # where the EXE looks for updates
 TAG = f"python{sys.version_info.major}{sys.version_info.minor}"
 PROGRAM = ("pythonw.exe", f"{TAG}.dll", "python3.dll", "vcruntime140.dll", "vcruntime140_1.dll")
 MODULES = ("_ctypes.pyd", "libffi-8.dll", "_sqlite3.pyd", "sqlite3.dll", "_socket.pyd", "select.pyd", "_queue.pyd", "_elementtree.pyd",
@@ -61,6 +62,16 @@ def runtime(target):
     shutil.copy(next(pillow.locate_file(f) for f in pillow.files if f.name == "LICENSE"), target / "LICENSE-Pillow.txt")
 
 
+def launcher(version, payload, program, latest=LATEST, *options):
+    """Compiles tools/launcher.cs with the payload inside."""
+    source = Path(program).with_suffix(".cs")
+    source.write_text((ROOT / "tools/launcher.cs").read_text("utf-8").replace("@VERSION@", version).replace("@LATEST@", latest), "utf-8-sig")
+    subprocess.run([COMPILER, "/nologo", "/target:winexe", "/optimize", f"/resource:{payload},payload.zip",
+                    "/reference:System.Windows.Forms.dll", "/reference:System.Web.Extensions.dll", "/reference:System.IO.Compression.dll",
+                    "/reference:System.IO.Compression.FileSystem.dll", *options, f"/out:{program}", source], check=True)
+    source.unlink()
+
+
 def main(version):
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         sys.exit("version must look like 1.2.3")
@@ -70,6 +81,7 @@ def main(version):
     app = folder / "app"
     shutil.copytree(ROOT / "dashboard", app, ignore=lambda path, names: (
         {"data", "tests", "icons", "fonts", "__pycache__"} & set(names)))        # own figures and files of the game stay here
+    (app / "version.txt").write_text(version, "utf-8")          # shown in the title of the window
     runtime(folder / "runtime")
     shutil.copy(ROOT / "LICENSE", folder / "LICENSE.txt")
     payload = dist / "payload.zip"
@@ -77,13 +89,8 @@ def main(version):
         for file in sorted(folder.rglob("*")):
             if file.is_file():
                 z.write(file, file.relative_to(folder).as_posix())
-    source = dist / "launcher.cs"
-    source.write_text((ROOT / "tools/launcher.cs").read_text("utf-8").replace("@VERSION@", version), "utf-8-sig")
-    program = dist / "Live-Stats-Dashboard.exe"                 # the same name in every release: mod.io links to it
-    subprocess.run([COMPILER, "/nologo", "/target:winexe", "/optimize", f"/win32icon:{app / 'web/app.ico'}", f"/resource:{payload},payload.zip",
-                    "/reference:System.Windows.Forms.dll", "/reference:System.IO.Compression.dll",
-                    "/reference:System.IO.Compression.FileSystem.dll", f"/out:{program}", source], check=True)
-    source.unlink()
+    program = dist / "Live-Stats-Dashboard.exe"                 # the same name in every release: mod.io links to it, updates look for it
+    launcher(version, payload, program, LATEST, f"/win32icon:{app / 'web/app.ico'}")
     payload.unlink()
     shutil.rmtree(folder)
     print(f"{program}: {program.stat().st_size / 1e6:.1f} MB")

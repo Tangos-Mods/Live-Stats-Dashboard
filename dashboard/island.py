@@ -291,6 +291,8 @@ class GameLog:
                        rb"|RequestGameSpeed: Change GameSpeed: (\w+)|Load Corporation \[(.*)\]")
     # version, island, session, game time, in view?, part/parts, name, good:prod:cons:prod_max:cons_max:stock:capacity;...
     FIGURES = re.compile(rb"ANNODASH 1 (\d+) (\d+) (\d+) ([01]) (\d+)/(\d+) \[(.*?)\] ([\d.:;-]*)$")
+    # goods: id|icon|name|...   kinds of factories: id|cycle in ms|out|in|burns coal?|name|...
+    NEWS = re.compile(rb"ANNODASH ([GF]) (.*)$")
     RESCAN_S = 5
     now = staticmethod(time.time)
 
@@ -299,7 +301,9 @@ class GameLog:
         self.session = None  # GUID of the province on screen (37135 = world map)
         self.speed = None  # Normal, Fast, Fastest, PausePlayable, PauseFull
         self.loaded = None  # (save name, unix time) of the last load
+        self.on_load = None  # called when a savegame is loaded
         self.on_figures = None  # called with each island message of the live mod
+        self.on_news = None  # called with kind and fields of each good or factory the live mod describes
         self._parts = []
         self._path, self._position, self._rescan_at = None, 0, 0
         self._day = self._last = 0
@@ -354,6 +358,8 @@ class GameLog:
                 self._clock(*map(int, m.groups()))
                 if m := self.FIGURES.search(line):
                     self._figures(*m.groups())
+                elif m := self.NEWS.search(line):
+                    self._news(m[1].decode(), m[2].decode("utf-8", "replace").split("|"))
                 elif m := self.EVENT.search(line):
                     self._event(*m.groups())
         if first and data:
@@ -381,6 +387,12 @@ class GameLog:
                          "name": name.decode("utf-8", "replace").replace("\ufffd", "_"),
                          "goods": {g: v for g, v in values.items() if len(v) == 6}})
 
+    def _news(self, kind, fields):
+        size = 3 if kind == "G" else 6
+        for i in range(0, len(fields) - size, size):        # what follows the last "|" is nothing, or cut off
+            if self.on_news:
+                self.on_news(kind, fields[i:i + size])
+
     def _clock(self, hours, minutes, seconds):
         t = self._day + hours * 3600 + minutes * 60 + seconds
         if abs(t - self._last) > 43200:  # midnight passed
@@ -397,6 +409,8 @@ class GameLog:
             self.speed = speed.decode()
         else:
             self.loaded = save.decode("utf-8", "replace").strip(), self._last
+            if self.on_load:
+                self.on_load()
 
 
 # ---------------------------------------------------------------- watcher

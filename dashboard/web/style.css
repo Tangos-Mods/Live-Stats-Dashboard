@@ -51,11 +51,11 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 }
 #bar .group { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
 #bar .group > .muted { margin-right: 6px; font-size: 15px; }
-#bar button, .ranges button {
+#bar button, #news button, .ranges button {
   display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; max-width: 330px;
   background: linear-gradient(var(--tab), #2a3546); border-bottom: 2px solid transparent;
 }
-#bar button:hover, .ranges button:hover { background: #3e4e66; }
+#bar button:hover, #news button:hover, .ranges button:hover { background: #3e4e66; }
 #bar button[aria-pressed=true], .ranges button[aria-pressed=true] {
   background: linear-gradient(var(--picked-lo), var(--picked)); border-bottom-color: var(--gold-hi);
 }
@@ -64,6 +64,12 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
   background: var(--bad-bg); color: #fff; font-size: 14px;
 }
 .count .sym { width: 9px; height: 9px; }
+
+/* new version, mod too old */
+#news { display: flex; flex-direction: column; gap: 6px; }
+#news:not(:empty) { padding: 10px 16px 0; }
+#news .hint { flex-wrap: wrap; gap: 6px 14px; min-height: 44px; }
+#news a { color: var(--gold-hi); }
 
 /* header */
 #head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; padding: 10px 16px 0; }

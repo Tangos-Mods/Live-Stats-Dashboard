@@ -19,6 +19,7 @@ import time
 import zlib
 
 from gamedata import entries, read as read_entry
+from mods import Mods
 
 OWN = 41                # OwnerProfile of the player and the co-op partners
 MONEY = 1010017
@@ -393,7 +394,7 @@ def main(source, gamedata_file, target):
     kernel.GetCurrentProcess.restype = ctypes.c_void_p
     kernel.SetPriorityClass(ctypes.c_void_p(kernel.GetCurrentProcess()), 0x4000)       # below normal: the game goes first
     with open(gamedata_file, encoding='utf-8') as f:
-        result = read(source, json.load(f))
+        result = read(source, Mods(pathlib.Path(gamedata_file).parent).merged(json.load(f)))
     with open(target + '.tmp', 'w', encoding='utf-8') as f:
         json.dump(result, f, ensure_ascii=False, separators=(',', ':'))
     os.replace(target + '.tmp', target)

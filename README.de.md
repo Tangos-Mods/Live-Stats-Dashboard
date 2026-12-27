@@ -22,12 +22,13 @@ Mehr musst du nicht installieren. Beim ersten Start warnt Windows vielleicht, we
 
 Der erste Start dauert etwa zehn Sekunden, weil sich das Programm entpackt und das Dashboard Namen, Icons und Schrift aus deinem installierten Spiel liest. Das Fenster öffnet sich auf dem zweiten Monitor, wenn es einen gibt. Ist Chrome, Edge oder ein anderer Chromium-Browser dein Standardbrowser, ist es ein eigenes Fenster, sonst ein Tab im Browser.
 
-Starte es vor dem Spiel oder währenddessen. Es endet von selbst, wenn du das Spiel beendest. Das Fenster zu schließen beendet es nicht; mit der EXE holst du es zurück. Ohne Spiel endet es nach 30 Minuten.
+Starte es vor dem Spiel oder währenddessen. Es endet, wenn du sein Fenster schließt oder das Spiel beendest, und ohne Spiel nach 30 Minuten. Nach einer Pause füllt es die Kurven aus deinen Spielständen, die etwa zwei Stunden zurückreichen.
 
 ## Gut zu wissen
 
 - Produktion, Verbrauch und Lager sind live. **Importe und Verkauf kommen aus den Autosaves** und sind deshalb nur so aktuell wie dein letzter Autosave. Importe zählen deine Handelsrouten in t pro Minute. Verkauf ist, was in den letzten 30 Minuten an andere ging, als Menge in t; er zählt nicht in die Bilanz und löst keinen Mangel aus. Im Lagerverlauf markiert eine Raute jeden Kauf und Verkauf; beim Darüberfahren steht, mit wem, wie viel und für wie viel Geld.
 - Alle Raten sind Tonnen pro Minute. „4,0/5,6“ heißt: jetzt 4,0, bei voller Leistung aller Betriebe 5,6. Pausierte Betriebe und Betriebe ohne Arbeiter zählen bei der zweiten Zahl mit.
+- Waren, Betriebe und Wohnhäuser anderer Mods sind dabei, mit Namen und Bildern. Dafür braucht es die Mod zum Dashboard ab Version 1.2.0. Starte das Spiel neu, wenn du andere Mods ein- oder ausgeschaltet hast.
 - Boni, die den Verbrauch der Wohnhäuser ändern, und Zusatzwaren aus Boni sind nicht enthalten.
 - Ohne die Mod kennt das Dashboard nur die Zahlen aus deinen Autosaves.
 - **Mehrspieler:** Anno 117 verlangt, dass alle Spieler dieselben Mods in derselben Version nutzen. Das Programm braucht nur, wer das Dashboard sehen will. Im Mehrspieler ist es noch nicht getestet.
@@ -35,15 +36,15 @@ Starte es vor dem Spiel oder währenddessen. Es endet von selbst, wenn du das Sp
 
 ## Datenschutz
 
-Das Dashboard liest nur: das Log des Spiels, deine Spielstände, die installierten Spieldateien und den Inselnamen oben im Spielfenster. Es ändert davon nichts, und seine Seite lässt sich nur auf deinem eigenen PC öffnen. Das Dashboard selbst schickt nichts ins Internet. Das Fenster ist dein eigener Browser mit einem getrennten Profil, und der Browser kann wie sonst auch seinen Hersteller kontaktieren.
+Das Dashboard liest nur: die Logs des Spiels und seines Mod-Laders, deine Spielstände, die installierten Spieldateien, die Liste und die Bilder deiner installierten Mods und den Inselnamen oben im Spielfenster. Es ändert davon nichts, und seine Seite lässt sich nur auf deinem eigenen PC öffnen. Bei jedem Start fragt es GitHub nach der Versionsnummer des neuesten Releases, dabei sieht GitHub wie bei jeder Webseite deine IP-Adresse. Über dich oder dein Spiel wird nichts gesendet, und heruntergeladen wird erst, wenn du auf *Aktualisieren* klickst. Das Fenster ist dein eigener Browser mit einem getrennten Profil, und der Browser kann wie sonst auch seinen Hersteller kontaktieren.
 
-Verlauf, Log, Browserprofil und das entpackte Programm liegen in `%LOCALAPPDATA%\Live Stats Dashboard`.
+Verlauf, Log, die Liste deiner Mods, Browserprofil und das entpackte Programm liegen in `%LOCALAPPDATA%\Live Stats Dashboard`.
 
-Beende vor dem **Aktualisieren** oder **Entfernen** das Spiel und warte eine halbe Minute. Zum Aktualisieren ersetzt du die EXE durch die neue, der Verlauf bleibt erhalten. Zum Entfernen löschst du die EXE und `%LOCALAPPDATA%\Live Stats Dashboard` und nimmst die Mod heraus.
+Zum **Aktualisieren** klickst du auf *Aktualisieren*, sobald das Dashboard eine neue Version meldet (ab Version 1.2.0). Es lädt die neue EXE von GitHub, vergleicht ihre SHA-256 mit der Angabe von GitHub, legt sie an die Stelle der alten und startet sie. Du kannst die EXE auch von Hand ersetzen, die neue löst ein noch laufendes Dashboard ab. Der Verlauf bleibt erhalten. Die Mod aktualisierst du über mod.io, und das Dashboard sagt dir, wenn deine zu alt ist. Zum **Entfernen** schließt du das Dashboard, löschst die EXE und `%LOCALAPPDATA%\Live Stats Dashboard` und nimmst die Mod heraus.
 
 ## Wenn etwas nicht klappt
 
-- *Nichts ist live:* Ist die Mod aktiv, und wurde das Spiel nach der Installation neu gestartet? Oben rechts steht, woher die Zahlen kommen.
+- *Nichts ist live:* Ist die Mod aktiv, und wurde das Spiel nach der Installation neu gestartet? Rechts auf Höhe des Inselnamens steht, woher die Zahlen kommen.
 - *Es startet nicht:* Der Grund steht in `%LOCALAPPDATA%\Live Stats Dashboard\dashboard.log`. Darin stehen auch Namen von Ordnern und Spielständen, schau die Datei also durch, bevor du sie irgendwo hochlädst.
 
 ## Siehe auch

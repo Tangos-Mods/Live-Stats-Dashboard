@@ -166,14 +166,19 @@ class _Assets:
         return result
 
 
+def picture(file):
+    from PIL import Image                                                   # only needed here, savegame.py does without
+    with Image.open(file, formats=("PNG", "DDS")) as image:                  # no others: for some, Pillow starts another program
+        return image.convert("RGBA").resize((ICON_SIZE, ICON_SIZE), Image.Resampling.LANCZOS)
+
+
 def _icon(files, filename):
     """The game's icon as a small picture, or None. Assets name fhd .png files, the archives hold 4k .dds files."""
-    from PIL import Image                                                   # only needed here, savegame.py does without
     stem = (filename or "").lower().removesuffix(".png") + "_0.dds"
     entry = files.get(stem.replace("/fhd/", "/4k/")) or files.get(stem)
     if not entry:
         return None
-    return Image.open(io.BytesIO(read(entry))).convert("RGBA").resize((ICON_SIZE, ICON_SIZE), Image.Resampling.LANCZOS)
+    return picture(io.BytesIO(read(entry)))
 
 
 def _build(archives, data_dir, language):

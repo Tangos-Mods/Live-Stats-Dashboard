@@ -2,13 +2,13 @@
 /* The page keeps its own state only in the URL hash: #island=<pinned key>&good=<open good>&range=15m|30m|1h|4h|all */
 
 const $ = id => document.getElementById(id);
-const TITLE = 'Live Stats Dashboard (Tango)', POLL = 15000, RETRY = 3000, MIN = 60000;
+const NAME = 'Live Stats Dashboard (Tango)', POLL = 15000, RETRY = 3000, MIN = 60000, UPDATE = 90000;
 const SPAN = { '15m': 15 * MIN, '30m': 30 * MIN, '1h': 60 * MIN, '4h': 240 * MIN, all: null };
 const wide = matchMedia('(min-width: 1800px)');
 
 let state = null, stateMark = '', stateAt = 0, stateRun = 0;   // last answer of /api/state and when it came
 let detail = null, detailText = '', detailRun = 0;             // last answer of /api/good; {missing: true} if the island has none
-let events = null, timer = 0, failed = false;
+let events = null, timer = 0, failed = false, goneAt = 0;
 let curveText = '', curveId = 0;                               // the curves change once a minute, the figures every second
 const names = new Map();                                       // good id -> name, for goods the current island does not have
 
@@ -27,6 +27,9 @@ const TEXTS = {
     arrows: 'Pfeiltasten zeigen einzelne Werte.', both: 'Produktion und Verbrauch', perMinute: 'in t/min', inTons: 'in t', room: 'Platz',
     notHere: 'nicht auf der Insel', jam: 'Engpass', back: 'Zurück', thisGood: 'Diese Ware', missing: 'Auf dieser Insel nicht vorhanden',
     chain: 'Herstellung', usedBy: 'Wird gebraucht für',
+    newer: v => `Version ${v} ist da.`, update: 'Aktualisieren', whatsNew: 'Was ist neu?', loading: v => `Version ${v} wird geladen …`,
+    updating: 'Dashboard wird aktualisiert …', noUpdate: 'Das Aktualisieren hat nicht geklappt.', again: 'Noch einmal', byHand: 'Selbst herunterladen',
+    oldMod: v => `Deine Mod zum Dashboard ist Version ${v}. Aktualisiere sie, sonst fehlen Funktionen, und starte das Spiel neu.`, toMod: 'Zur Mod auf mod.io',
   },
   en: {
     locale: 'en-US', islands: 'Islands', goods: 'Goods', detail: 'Details of a good', closed: 'Dashboard closed',
@@ -40,6 +43,9 @@ const TEXTS = {
     arrows: 'Arrow keys show single values.', both: 'Production and consumption', perMinute: 'in t/min', inTons: 'in t', room: 'Capacity',
     notHere: 'not on this island', jam: 'Bottleneck', back: 'Back', thisGood: 'This good', missing: 'Not available on this island',
     chain: 'Production chain', usedBy: 'Needed for',
+    newer: v => `Version ${v} is available.`, update: 'Update', whatsNew: 'What is new?', loading: v => `Downloading version ${v} …`,
+    updating: 'Updating the dashboard …', noUpdate: 'The update did not work.', again: 'Try again', byHand: 'Download it yourself',
+    oldMod: v => `Your mod for the dashboard is version ${v}. Update it, or some functions are missing, and restart the game.`, toMod: 'Mod on mod.io',
   },
 };
 let lang = '', L, one, whole;
@@ -152,7 +158,9 @@ async function load() {
     failed = !answer.text;
     if (answer.text) {
       stateAt = Date.now();
+      const before = state?.status.version;
       state = JSON.parse(answer.text);
+      if (before != null && before !== state.status.version) return location.reload();       // so soon that it was not missed
       speak(state.status.lang);
       const mark = JSON.stringify([state.status.game, state.current, state.islands, state.island]), changed = mark !== stateMark;
       stateMark = mark;
@@ -160,6 +168,7 @@ async function load() {
       const pinned = hash().island;
       if (pinned && state.status.play != null && !state.islands.some(i => i.key === pinned)) return go({ island: null });  // other savegame
       if (changed) { renderBar(); renderList(); }
+      renderNews();
       loadDetail();
     } else if (!state) state = { status: {}, islands: [], island: null };
     renderHead();
@@ -167,6 +176,8 @@ async function load() {
     timer = setTimeout(load, POLL);
   } catch {
     if (run !== stateRun) return;
+    if ($('gone').hidden) goneAt = Date.now();
+    $('closed').textContent = state?.status.update?.step === 'loading' && Date.now() - goneAt < UPDATE ? L.updating : L.closed;
     $('gone').hidden = false;
     timer = setTimeout(load, RETRY);
   }
@@ -198,7 +209,10 @@ function listen() {
   events = new EventSource('/api/events');
   events.onmessage = e => {
     const msg = JSON.parse(e.data);
-    if (msg.type === 'end') return window.close();                        // a page in a normal tab stays and says so
+    if (msg.type === 'end') {                                            // a page in a normal tab stays and says so
+      if (state) state.status.update = null;
+      return window.close();
+    }
     if (msg.type === 'reload') return location.reload();                  // first start: the game's font is there now
     if (msg.type === 'island' && state) { state.current = msg.key; renderBar(); }
     load();
@@ -223,6 +237,19 @@ function renderBar() {
       i.shortages > 0 && el('span', { class: 'count', title: L.short(i.shortages) }, sym('down'), i.shortages))))));
 }
 
+/** A newer version of this program, and a mod that is too old for it. */
+function renderNews() {
+  const { update: news, old_mod: old } = state.status;
+  const link = (page, text) => el('a', { href: page, target: '_blank', rel: 'noreferrer' }, text);
+  const button = text => el('button', { onclick: () => fetch('/api/update', { method: 'POST' }).then(load, load) }, text);
+  const row = (symbol, ...parts) => el('div', { class: 'hint' }, sym(symbol), ...parts);
+  update($('news'),
+    news?.step === 'new' && row('info', L.newer(news.version), button(L.update), link(news.page, L.whatsNew)),
+    news?.step === 'loading' && row('info', L.loading(news.version)),
+    news?.step === 'failed' && row('warn', L.noUpdate, button(L.again), link(news.page, L.byHand)),
+    old && row('warn', L.oldMod(old.version), link(old.page, L.toMod)));
+}
+
 function hints() {
   const s = state.status, out = [];
   if (failed) out.push(['warn', L.error]);
@@ -243,7 +270,8 @@ function renderHead() {
     ...island ? [el('h1', { class: 'cut', title: island.name }, island.name), el('span', { class: 'province' }, island.province)] : [],
     ...hints().map(([symbol, text]) => el('div', { class: 'hint' }, sym(symbol), text)),
     el('span', { class: 'age' }, parts));
-  document.title = island ? `${island.name} – ${TITLE}` : TITLE;
+  const program = `${NAME} ${state.status.version || ''}`.trim();
+  document.title = island ? `${island.name} – ${program}` : program;
 }
 
 /* ---------- goods list ---------- */

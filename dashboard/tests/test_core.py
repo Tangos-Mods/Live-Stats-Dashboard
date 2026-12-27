@@ -2,11 +2,13 @@
 
 Everything here is invented and works without the game. Nothing opens a browser or uses the real port.
 """
+import ctypes
 import http.client
 import importlib.machinery
 import importlib.util
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -15,6 +17,7 @@ import tempfile
 import threading
 import time
 import unittest
+from ctypes import wintypes
 from pathlib import Path
 from unittest import mock
 
@@ -575,6 +578,16 @@ class Chain(Base):
         node = self.chain(COAL, buildings={4: 2, 6: 1})["node"]
         self.assertEqual((node["building"], node["count"], [i["good"]["name"] for i in node["inputs"]]), ("Köhler / Kohlemine", 3, ["Holz", "Öl"]))
 
+    def test_maker_of_another_mod(self):
+        """Nobody knows its province, but it stands on the island."""
+        potter = {"name": "Töpfer", "out": {"2137": 1}, "in": {"2069": 1}, "fuel": {}, "regions": ["Roman"]}
+        self.model.set_data({**DATA, "regions": {"3245": "Roman"}, "buildings": {
+            "1": potter, "900301": {"name": "Großtöpferei", "out": {"2137": 1}, "in": {"2077": 1}, "fuel": {}}}})
+        shown = lambda **built: [self.chain(BREAD, **built)["node"][k] for k in ("building", "count")]
+        self.assertEqual(shown(buildings={900301: 3}), ["Großtöpferei", 3])
+        self.assertEqual(shown(buildings={1: 1, 900301: 3}), ["Töpfer / Großtöpferei", 4])
+        self.assertEqual(shown(), ["Töpfer", 0])
+
     def test_maker_of_the_province(self):
         """Latium and Albion make the same good from different things."""
         buildings = {"1": {"name": "Töpfer", "out": {"2137": 1}, "in": {"2069": 1}, "fuel": {}, "regions": ["Roman"]},
@@ -617,6 +630,11 @@ class FakeApp:
     def good(self, key, good, span):
         return {"asked": [key, good, span]} if key == 1 else None
 
+    updated = 0
+
+    def update(self):
+        self.updated += 1
+
 
 class Web(unittest.TestCase):
     def setUp(self):
@@ -638,9 +656,9 @@ class Web(unittest.TestCase):
         self.server.server_close()
         shutil.rmtree(self.folder, ignore_errors=True)
 
-    def ask(self, path, method="GET", host=None, body=None):
+    def ask(self, path, method="GET", host=None, body=None, **headers):
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
-        connection.request(method, path, body, {"Host": host or f"127.0.0.1:{self.port}"})
+        connection.request(method, path, body, {"Host": host or f"127.0.0.1:{self.port}", **headers})
         answer = connection.getresponse()
         data = answer.read()
         connection.close()
@@ -688,6 +706,18 @@ class Web(unittest.TestCase):
             answer, _ = self.ask("/api/state", method, body=b"x" if method == "POST" else None)
             self.assertEqual(answer.status, 501 if method == "TRACE" else 405)
 
+    def test_only_the_page_starts_an_update(self):
+        """Any web page can send a POST to this PC, but its browser says where it comes from."""
+        here = f"127.0.0.1:{self.port}"
+        for host, headers in ((here, {}), (here, {"Origin": "https://evil.example"}), (here, {"Origin": "null"}), (here, {"Origin": f"http://localhost:{self.port}"}),
+                              (f"evil.example:{self.port}", {"Origin": f"http://evil.example:{self.port}"})):
+            self.assertEqual(self.ask("/api/update", "POST", host, **headers)[0].status, 403, headers)
+        self.assertEqual(self.ask("/api/update")[0].status, 404)
+        self.assertEqual(self.app.updated, 0)
+        for host in here, f"localhost:{self.port}":
+            self.assertEqual(self.ask("/api/update", "POST", host, Origin=f"http://{host}")[0].status, 200)
+        self.assertEqual(self.app.updated, 2)
+
     def test_api(self):
         answer, data = self.ask("/api/state")
         self.assertEqual((json.loads(data), answer.getheader("Cache-Control")), ({"wanted": "auto"}, "no-store"))
@@ -729,6 +759,54 @@ class Web(unittest.TestCase):
                 connection.close()
         finally:
             server.PING_S = 15
+
+    def test_notices_that_the_last_page_was_closed(self):
+        self.assertEqual(self.app.events.left(), 0)                                 # none was ever open
+        pages = []
+        for _ in range(2):
+            connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+            connection.request("GET", "/api/events")
+            pages.append((connection, connection.getresponse()))
+        for i, (connection, page) in enumerate(pages):
+            self.assertEqual(self.app.events.left(), 0)
+            page.close()
+            connection.close()
+            time.sleep(1.5)
+        self.assertGreater(self.app.events.left(), 0)
+        self.assertLess(self.app.events.left(), 1.6)
+        page = self.app.events.open()
+        self.assertEqual(self.app.events.left(), 0)                                 # it was only loaded again
+        self.app.events.close(page)
+        self.assertLess(self.app.events.left(), 0.5)
+
+    def test_waits_for_a_page_that_is_on_its_way(self):
+        events, now = self.app.events, [100]
+        import server
+        with mock.patch.object(server.time, "monotonic", side_effect=lambda: now[0]):
+            events.close(events.open())
+            now[0] = 104
+            self.assertEqual(events.left(), 4)
+            events.expect(20)                                                       # a second start has asked for the page
+            now[0] = 124
+            self.assertEqual(events.left(), 0)
+            now[0] = 130
+            self.assertEqual(events.left(), 6)                                      # it never came
+            events.expect(20)
+            page = events.open()
+            now[0] = 131
+            events.close(page)
+            now[0] = 133
+            self.assertEqual(events.left(), 2)                                      # it came and was closed: no need to wait longer
+            page = events.open()
+            events.expect(20)
+            events.close(page)
+            now[0] = 143
+            self.assertEqual(events.left(), 0)                                      # another one is still on its way
+        with mock.patch.object(events, "expect") as expect:
+            self.ask("/api/state")
+            expect.assert_not_called()
+            self.ask("/")
+            expect.assert_called_once()
 
 
 FAKE_READER = """
@@ -868,6 +946,21 @@ class GameData(unittest.TestCase):
                     events.append(self.page.get())
                 self.assertIn({"type": "reload"}, events)
 
+    def test_goods_of_other_mods(self):
+        self.cached, self.broken, self.app.found = False, False, True
+        self.program = "game.exe"
+        self.app.load_data()
+        resets, settled = [], []
+        self.app.saves.reset = lambda: resets.append(1)
+        with mock.patch.object(self.app.mods, "settle", side_effect=lambda *a: (settled.append(a), setattr(self.app.mods, "changed", 0))):
+            self.app.log.on_news("G", ["900201", "data/x.png", "Pech"])
+            self.now += 1
+            self.app.step()
+            self.assertEqual((settled, resets), ([], []))                   # there may be more to come
+            self.play(3)
+        self.assertEqual((len(settled), len(resets), settled[0][1]), (1, 1, Path("game")))      # workshops in the save get known
+        self.assertEqual(self.app.model._good(900201), {"id": 900201, "name": "Pech", "icon": None})
+
     def test_unreadable(self):
         self.cached, self.broken = False, True
         with self.assertLogs("dashboard", "ERROR"):
@@ -893,6 +986,7 @@ d.GONE_S, begin = 2, time.monotonic()
 d.gamedata.load = lambda *a: {{"goods": {{}}, "buildings": {{}}, "texts": {{}}, "sessions": {{}}}}
 def forbidden(*a): raise SystemExit("browser!")
 d.subprocess.Popen.browser = d.webbrowser.open = d.open_page = forbidden
+d.page_window = lambda: False                              # there may be a real one on this PC
 running = lambda: time.monotonic() - begin < {seconds}
 if {save!r}:
     real = d.SaveReader
@@ -948,7 +1042,7 @@ class WholeApp(unittest.TestCase):
         first = self.start(seconds=6)
         state = self.state()
         self.assertEqual(state, {"status": {"game": True, "paused": False, "live": "off", "live_age": None, "save_age": None, "play": None,
-                                            "lang": state["status"]["lang"]},
+                                            "lang": state["status"]["lang"], "version": "", "update": None, "old_mod": None},
                                  "current": None, "islands": [], "island": None})
         self.assertEqual(self.start(data="second").wait(20), 0)             # a second start only opens the page of the first
         self.assertFalse((self.folder / "second" / "history.db").exists())
@@ -989,9 +1083,89 @@ class WholeApp(unittest.TestCase):
                 time.sleep(0.5)
                 self.assertFalse(alive(child))
 
+    def test_ends_with_its_window(self):
+        process = self.start()
+        self.state()
+        for wait in 2, 0:
+            connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
+            connection.request("GET", "/api/events")
+            page = connection.getresponse()
+            time.sleep(1)
+            self.assertIsNone(process.poll())
+            page.close()
+            connection.close()
+            time.sleep(wait)                                                # the page is only loaded again
+        self.assertEqual(process.wait(12), 0)
+        self.assertIn("the window was closed", (self.folder / "data" / "dashboard.log").read_text("utf-8"))
+
+    def test_start_while_the_port_is_being_released(self):
+        other = socket.socket()
+        other.bind(("127.0.0.1", self.port))
+        process = self.start()
+        time.sleep(1.5)
+        other.close()
+        self.state(5)
+        self.assertIsNone(process.poll())
+
+    def test_only_real_windows_count(self):
+        user32 = ctypes.WinDLL("user32")
+        user32.CreateWindowExW.restype = wintypes.HWND
+        user32.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD, *[ctypes.c_int] * 4, *[wintypes.HANDLE] * 3, wintypes.LPVOID]
+        user32.DestroyWindow.argtypes = wintypes.HWND,
+        title = "Test " + str(os.getpid())
+        with mock.patch.object(dashboard, "WINDOW", re.compile(re.escape(title))):
+            for kind, counts in ("Static", True), ("#32770", False):                # the second one is a message box
+                window = user32.CreateWindowExW(0x08000080, kind, title, 0x90000000, -9000, -9000, 9, 9, None, None, None, None)
+                self.assertTrue(window)
+                self.assertEqual(dashboard.page_window(), counts, kind)
+                user32.DestroyWindow(window)
+            self.assertFalse(dashboard.page_window())
+
+    def test_life_of_the_window(self):
+        left, window = [0], [False]
+        life = dashboard.Life(lambda: True, lambda: left[0], lambda: window[0], lambda: 0)
+        def at(seconds, there):
+            left[0], window[0] = seconds, there
+            return life.over()
+        self.assertEqual([at(0, True), at(0, False), at(4, False), at(600, True)], [False] * 4)     # 600: the browser has put the page to sleep
+        self.assertTrue(at(5, False))
+        self.assertEqual(life.why, "the window was closed")
+
+    def test_title_of_the_window(self):
+        for title in ("Live Stats Dashboard (Tango)", "Live Stats Dashboard (Tango) 1.2.0", "Porto – Vento – Live Stats Dashboard (Tango) 1.2.0"):
+            self.assertTrue(dashboard.WINDOW.fullmatch(title), title)
+        for title in ("Live Stats Dashboard (Tango) for Anno 117 - mod.io - Google Chrome", "Live Stats Dashboard (Tango) 1.2.0 - Google Chrome", "x Live Stats Dashboard (Tango)"):
+            self.assertFalse(dashboard.WINDOW.fullmatch(title), title)
+
+    def test_mod_that_is_too_old(self):
+        app = mock.Mock(old_mod=None)
+        for version, old in ("1.0.0", "1.0.0"), ("1.2.0", None):                    # updated in between
+            with mock.patch.object(dashboard.mods, "versions", return_value=["live-stats-dashboard-tango@" + version]):
+                dashboard.App.on_load(app)
+            self.assertEqual(app.old_mod, old)
+        self.assertEqual(app.mods.loaded.call_count, 2)
+
+    def test_old_mod_counts_only_while_the_game_runs(self):
+        """Else the hint would still be there after the mod was updated: the last log tells of the last game."""
+        app = mock.Mock(old_mod="1.0.0", ready=False, found=True, args=mock.Mock(no_watch=False), _sent_at=0)
+        app.life.game = True
+        dashboard.App.step(app)
+        self.assertEqual(app.old_mod, "1.0.0")
+        app.life.game = False
+        dashboard.App.step(app)
+        self.assertIsNone(app.old_mod)
+
+    def test_page_that_finds_the_new_program_by_itself(self):
+        """A tab in Firefox has no window of its own, see page_window(): it connects again some seconds after an update."""
+        events = Events()
+        with mock.patch.object(dashboard, "BACK_S", 0.5):
+            self.assertFalse(dashboard.comes_back(events))
+            threading.Timer(0.2, events.open).start()
+            self.assertTrue(dashboard.comes_back(events))
+
     def test_life(self):
         now, there = [0], [False]
-        life = dashboard.Life(lambda: there[0], lambda: now[0])
+        life = dashboard.Life(lambda: there[0], lambda: 0, lambda: False, lambda: now[0])
         def at(t, running):
             now[0], there[0] = t, running
             return life.over()

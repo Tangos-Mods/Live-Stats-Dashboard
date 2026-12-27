@@ -22,12 +22,13 @@ Nothing else has to be installed. Windows may warn you at the first start becaus
 
 The first start takes about ten seconds because the program unpacks itself and the dashboard reads the names, icons and font from your installed game. The window opens on your second monitor if there is one. With Chrome, Edge or another Chromium browser as the default it is a window of its own, otherwise a tab in your browser.
 
-Start it before the game or while you play. It ends by itself when you quit the game. Closing the window does not end it; start the EXE again to get the window back. Without the game it ends after 30 minutes.
+Start it before the game or while you play. It ends when you close its window or quit the game, and after 30 minutes without the game. After a break it fills the curves from your savegames, which reach back about two hours.
 
 ## Good to know
 
 - Production, consumption and storage are live. **Imports and sales come from the autosaves**, so they are only as recent as your last autosave. Imports count your own trade routes in t per minute. Sales are what went to others in the last 30 minutes, as tons; they are not part of the balance and never cause a shortage. In the storage curve a diamond marks every purchase and sale; hover it to see with whom, how much and for how much money.
 - Rates are in tonnes per minute. “4.0/5.6” means 4.0 now, 5.6 with every building at full output. Paused buildings and buildings without workers count towards the second number.
+- Goods, workshops and residences of other mods are included, with their names and pictures. This needs version 1.2.0 or newer of the mod of the dashboard. Restart the game after switching other mods on or off.
 - Boosts that change what residences consume, and extra goods from boosts, are not included.
 - Without the mod, the dashboard only has the figures from your autosaves.
 - **Multiplayer:** Anno 117 requires all players to use the same mods in the same version. Only those who want to see the dashboard need the program. Not yet tested in multiplayer.
@@ -35,15 +36,15 @@ Start it before the game or while you play. It ends by itself when you quit the 
 
 ## Privacy
 
-The dashboard only reads: the game's log, your savegames, the installed game files and the island name shown at the top of the game window. It changes none of them, and its page can only be opened on your own PC. The dashboard itself sends nothing to the internet. The window is your own browser with a separate profile, and the browser may contact its maker as usual.
+The dashboard only reads: the logs of the game and of its mod loader, your savegames, the installed game files, the list and the pictures of your installed mods and the island name shown at the top of the game window. It changes none of them, and its page can only be opened on your own PC. At every start it asks GitHub for the version number of the latest release; as with every web page, GitHub sees your IP address. Nothing about you or your game is sent, and nothing is downloaded until you click *Update*. The window is your own browser with a separate profile, and the browser may contact its maker as usual.
 
-History, log, browser profile and the unpacked program are in `%LOCALAPPDATA%\Live Stats Dashboard`.
+History, log, the list of your mods, browser profile and the unpacked program are in `%LOCALAPPDATA%\Live Stats Dashboard`.
 
-Before you **update** or **uninstall**, quit the game and wait half a minute. For an update, replace the EXE with the new one; your history stays. To uninstall, delete the EXE and `%LOCALAPPDATA%\Live Stats Dashboard`, and remove the mod.
+To **update**, click *Update* when the dashboard says that a new version is available (from version 1.2.0 on). It downloads the new EXE from GitHub, compares its SHA-256 with the one GitHub states, puts it in the place of the old one and starts it. You can also replace the EXE by hand; the new one takes the place of a dashboard that is still running. Your history stays. The mod is updated on mod.io, and the dashboard tells you if yours is too old. To **uninstall**, close the dashboard, delete the EXE and `%LOCALAPPDATA%\Live Stats Dashboard`, and remove the mod.
 
 ## Problems
 
-- *Nothing is live:* is the mod active, and was the game restarted after installing it? The top right corner says where the figures come from.
+- *Nothing is live:* is the mod active, and was the game restarted after installing it? On the right, level with the island's name, it says where the figures come from.
 - *It does not start:* the reason is in `%LOCALAPPDATA%\Live Stats Dashboard\dashboard.log`. The file contains names of folders and savegames, look through it before you post it.
 
 ## Build it yourself
@@ -52,13 +53,13 @@ With Python 3.12 (64 bit, from python.org) and Pillow on Windows:
 
 ```
 python dashboard/dashboard.pyw            # run it
-python tools/build.py 1.1.0               # build the EXE into dist/
+python tools/build.py 1.2.0               # build the EXE into dist/
 cd dashboard && python -m unittest discover -s tests
 ```
 
-The first part of the Lua file in `mod` is `src/calc.lua` from [QOL Stats](https://github.com/Tangos-Mods/QOL-Stats), with the number tables filled in by the functions in its `src/build.py` and with WBF and WBC renamed to DBF and DBC. The rest is written by hand.
+The first part of the Lua file in `mod` is `src/calc.lua` from [QOL Stats](https://github.com/Tangos-Mods/QOL-Stats), and its `src/build.py <assets.xml> --live <this repository>` writes it there, together with the mod's `assets.xml`. The rest is written by hand.
 
-Tests that need the game or recorded savegames are skipped if those are missing.
+Tests that need the game or recorded savegames are skipped if those are missing. An EXE you build yourself offers the releases of this repository as updates.
 
 ## See also
 

@@ -1,6 +1,6 @@
 """Goods dashboard for Anno 117: a local page with the goods balance of the island the player is looking at.
 
-Starts everything and ends by itself when the game has ended. Only reads from the game, never sends it anything.
+Starts everything and ends by itself when its window is closed or the game has ended. Only reads from the game, never sends it anything.
 """
 import argparse
 import collections
@@ -25,9 +25,11 @@ from pathlib import Path
 
 import gamedata
 import island
+import mods
 import pipe
 import places
 import savegame
+import updates
 from history import History
 from model import Model
 from server import NAME, Events, Server
@@ -35,15 +37,28 @@ from server import NAME, Events, Server
 HOME = Path(__file__).resolve().parent
 WEB = HOME / "web"
 SAVES = places.GAME_FILES / "accounts"
+MOD_LOG = places.GAME_FILES / "mods" / "mod-loader.log"
 PORT = 47117
 TOLD = 2                            # exit code: could not start, and the user has been told why
 LOOK_S = 3                          # time between two looks at the save folder
 DATA_S = 20                         # time between two looks for the game's folder
+NEWS_S = 3                          # the live mod is done with its descriptions when it has been silent for so long
 READ_S = 180                        # a save that takes longer to read is given up
 GONE_S, NEVER_S = 15, 30 * 60       # end this long after the game has gone, or if it never came
+CLOSED_S = 5                        # end this long after the window was closed: the page may only be loaded again
+OPENS_S = 120                       # the browser may take so long to show the page after the start
+BACK_S = 8                          # after an update a page that is still open connects again within this time
+PORT_S = 3                          # an earlier dashboard that is just ending releases its port within this time
 CHROMIUM = {"chrome.exe", "msedge.exe", "brave.exe", "vivaldi.exe", "opera.exe", "chromium.exe"}
 
+TITLE = "Live Stats Dashboard (Tango)"
+WINDOW = re.compile(rf"(.+ – )?{re.escape(TITLE)}( [\d.]+)?")                  # as in web/app.js; tabs also have the browser's name
+
 log = logging.getLogger("dashboard")
+try:
+    VERSION = (HOME / "version.txt").read_text("utf-8").strip()             # written by tools/build.py
+except OSError:
+    VERSION = ""
 
 
 # ---------------------------------------------------------------- savegames
@@ -142,18 +157,23 @@ class SaveReader:
 # ---------------------------------------------------------------- the app
 
 class Life:
-    """Decides when to end: some seconds after the game has gone, or if it never came."""
+    """Decides when to end: some seconds after the window was closed or the game has gone, or if the game never came."""
 
-    def __init__(self, running, clock=time.monotonic):
-        self.running, self.clock = running, clock
+    def __init__(self, running, left, window, clock=time.monotonic):
+        """left: for how many seconds no page has been connected. window: is there one nevertheless?"""
+        self.running, self.left, self.window, self.clock = running, left, window, clock
         self.game = self.met = False
         self.last = clock()                                 # when the game was last there, or the start
 
     def over(self):
-        self.game = bool(self.running())
+        self.game, self.why = bool(self.running()), None
         if self.game:
             self.met, self.last = True, self.clock()
-        return self.clock() - self.last >= (GONE_S if self.met else NEVER_S)
+        if self.clock() - self.last >= (GONE_S if self.met else NEVER_S):
+            self.why = "the game has ended" if self.met else "the game never came"
+        elif self.left() >= CLOSED_S and not self.window():     # with a window, the browser has only put the page to sleep
+            self.why = "the window was closed"
+        return self.why is not None
 
 
 def open_history(path):
@@ -172,7 +192,8 @@ def open_history(path):
 class App:
     def __init__(self, args, running=island.anno_running):
         self.args, self.folder = args, Path(args.data)
-        self.events, self.life = Events(), Life(running)
+        self.events = Events()
+        self.life = Life(running, self.events.left, page_window)
         self.history = open_history(self.folder / "history.db")
         self.model = Model(self.history, speed=args.speed if args.replay else 1.0)
         self.pipe = pipe.PipeReader(self.model.on_pipe, (args.replay, args.speed) if args.replay else None)
@@ -180,6 +201,12 @@ class App:
         self.log = island.GameLog()
         self.watcher = island.IslandWatcher(self.model.islands, self.on_island, self.log)
         self.log.on_figures = self.on_live
+        self.mods = mods.Mods(self.folder)
+        self.log.on_news = self.mods.hear
+        self.log.on_load = self.on_load
+        self.old_mod = None                                 # version of the live mod in the game if it is too old
+        self.updates = updates.Updates(os.environ.get("LIVE_STATS_EXE"), sys.argv[1:], lambda: self.events.send({"type": "data"}))
+        self.update = self.updates.start
         self.current = self.loaded = None                   # island on screen, last load
         self.language = places.game_language()
         self.ready = self.found = False                     # game data is there; it is that of the installed game
@@ -195,7 +222,8 @@ class App:
                            "live_age": round(time.time() - shown["wall"]) if shown else None,
                            "save_age": round(time.time() - save["saved"]) if save else None,
                            "play": save["play"]["name"] if save else None,
-                           "lang": page_language(self.language)},
+                           "lang": page_language(self.language), "version": VERSION, "update": self.updates.state(),
+                           "old_mod": self.old_mod and {"version": self.old_mod, "page": mods.PAGE}},
                 "current": self.current if any(i["key"] == self.current for i in answer["islands"]) else None, **answer}
 
     def good(self, key, good, span):
@@ -207,6 +235,11 @@ class App:
         return "wait" if self.pipe.state == "on" and not self.model.live else self.pipe.state
 
     # ------------------------------------------------ running
+
+    def on_load(self):
+        versions = mods.versions(MOD_LOG)
+        self.old_mod = mods.outdated(versions)
+        self.mods.loaded(versions)
 
     def on_live(self, msg):
         self.model.on_live(msg)
@@ -220,8 +253,9 @@ class App:
         self.events.send({"type": "island", "key": key})
 
     def run(self):
-        """Works until the game has ended."""
+        """Works until the window was closed or the game has ended."""
         self.life.over()                                    # so that the page knows about the game from the start
+        self.updates.look()
         self.load_data()
         if not self.args.no_watch:
             self.watcher.start()
@@ -233,7 +267,7 @@ class App:
             except Exception:
                 log.exception("step")
             time.sleep(1)
-        log.info("the game has ended" if self.life.met else "the game never came")
+        log.info(self.life.why)
         if self.life.met:
             self.events.send({"type": "end"})               # the pages close
 
@@ -245,7 +279,8 @@ class App:
         font = self.folder / "fonts" / Path(gamedata.FONT).name
         had_font = font.exists()
         try:
-            self.model.set_data(gamedata.load(folder, self.folder, self.language))
+            self.mods.game = gamedata.load(folder, self.folder, self.language)
+            self.model.set_data(self.mods.merged(self.mods.game))
             self.ready = True
         except Exception:
             log.exception("no game data: goods have no names")
@@ -261,10 +296,17 @@ class App:
                 self.load_data()                            # once: the running game tells where it is installed
         if not self.args.no_watch:
             self.log.poll()
+            if not self.life.game:
+                self.old_mod = None                         # that was the last game, the mod may have been updated since
             if self.log.loaded != self.loaded:
                 self.loaded = self.log.loaded
                 self.model.forget_play()
                 self.saves.reset()
+        if self.ready and self.mods.changed and time.monotonic() - self.mods.changed >= NEWS_S:
+            game = places.game_folder(island.anno_program())
+            self.mods.settle(mods.folders(MOD_LOG, game), game)
+            self.model.set_data(self.mods.merged(self.mods.game))
+            self.saves.reset()                              # it may hold workshops that were unknown so far
         if self.ready and time.monotonic() >= self._look_at:
             self._look_at = time.monotonic() + LOOK_S
             if self.args.save:
@@ -316,6 +358,32 @@ def side_monitor():
     return min(found, default=None)
 
 
+def page_window():
+    """Is there a window with the page, even a minimised one? Message boxes have the same title but do not count."""
+    user32, title, found = ctypes.WinDLL("user32"), ctypes.create_unicode_buffer(300), []
+    user32.IsWindowVisible.argtypes = wintypes.HWND,
+    user32.GetWindowTextW.argtypes = user32.GetClassNameW.argtypes = wintypes.HWND, wintypes.LPWSTR, ctypes.c_int
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def visit(window, _data):
+        if user32.IsWindowVisible(window) and user32.GetWindowTextW(window, title, len(title)) and WINDOW.fullmatch(title.value):
+            user32.GetClassNameW(window, title, len(title))
+            if title.value != "#32770":
+                found.append(window)
+        return not found
+
+    user32.EnumWindows(visit, 0)
+    return bool(found)
+
+
+def comes_back(events):
+    """Does a page that is still open connect by itself?"""
+    end = time.monotonic() + BACK_S
+    while not events.connected() and time.monotonic() < end:
+        time.sleep(0.2)
+    return events.connected()
+
+
 def browser_command(url, folder):
     """Command for a window without address bar on the side monitor, or None. A browser that is already open ignores the
     wanted position, so the window gets a browser profile of its own."""
@@ -353,7 +421,7 @@ def page_language(language):
 
 def complain(german, english, detail):
     text = german if page_language(places.game_language()) == "de" else english
-    ctypes.windll.user32.MessageBoxW(None, f"{text}\n\n{detail}", "Live Stats Dashboard (Tango)", 0x10)
+    ctypes.windll.user32.MessageBoxW(None, f"{text}\n\n{detail}", TITLE, 0x10)
 
 
 def is_running(port):
@@ -378,7 +446,8 @@ def tame():
     kernel32.SetPriorityClass.argtypes = wintypes.HANDLE, wintypes.DWORD
     kernel32.SetPriorityClass(kernel32.GetCurrentProcess(), 0x4000)     # below normal
     limits = ctypes.create_string_buffer(144)                           # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
-    struct.pack_into("<I", limits, 16, 0x2000)                          # kill on job close: this process holds the only handle
+    # kill on job close: this process holds the only handle. Breakaway is allowed: an update outlives it, see updates.py
+    struct.pack_into("<I", limits, 16, 0x2000 | 0x800)
     job = kernel32.CreateJobObjectW(None, None)
     if not (kernel32.SetInformationJobObject(job, 9, limits, len(limits))
             and kernel32.AssignProcessToJobObject(job, kernel32.GetCurrentProcess())):
@@ -412,14 +481,18 @@ def main(arguments=None, running=island.anno_running):
     threading.excepthook = lambda e: log.error("in thread %s", e.thread, exc_info=(e.exc_type, e.exc_value, e.exc_traceback))
     url = f"http://127.0.0.1:{args.port}/"
     try:
-        try:
-            server = Server(args.port, WEB, args.data)
-        except OSError:                                     # port taken: by this app?
-            if not is_running(args.port):
-                raise
-            if not args.no_browser:
-                open_page(url, args.data)
-            return 0
+        server, end = None, time.monotonic() + PORT_S
+        while not server:
+            try:
+                server = Server(args.port, WEB, args.data)
+            except OSError:                                 # port taken: by this app?
+                if is_running(args.port):
+                    if not args.no_browser:
+                        open_page(url, args.data)
+                    return 0
+                if time.monotonic() >= end:
+                    raise
+                time.sleep(0.3)
         app = server.app = App(args, running)
     except Exception:
         log.exception("cannot start")
@@ -430,12 +503,16 @@ def main(arguments=None, running=island.anno_running):
     threading.Thread(target=server.serve_forever, name="server", daemon=True).start()
     log.info("started on port %s", args.port)
     if not args.no_browser:
-        open_page(url, args.data)                           # before tame(): the browser is meant to stay open
+        app.events.expect(OPENS_S)
+        # the window of an earlier version finds this one by itself; so does a tab, which has no window that could be recognised
+        if not page_window() and not (os.environ.get("LIVE_STATS_UPDATED") and comes_back(app.events)):
+            open_page(url, args.data)                       # before tame(): the browser is meant to stay open
     tame()
     try:
         app.run()
     finally:
         server.shutdown()
+        server.server_close()                               # the next start can have the port
         app.stop()
     return 0
 

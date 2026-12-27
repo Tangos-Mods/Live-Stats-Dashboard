@@ -1,5 +1,5 @@
 -- Copyright (c) 2026 Pankraz01 (Tango). GPL-3.0, see LICENSE.txt. Source: https://github.com/Tangos-Mods/Live-Stats-Dashboard
-if DBF == nil then
+if DBC == nil then
   local function try(f) local ok, v = pcall(f) if ok then return v end return nil end
   local function add(t, k, v) t[k] = (t[k] or 0) + v end
 
@@ -18,11 +18,90 @@ if DBF == nil then
   local factors = table.pack(1, 1.25, 1.5, 1.75)
   local burners = table.pack()
   for g in string.gmatch("31756,3074,3070,31755,3174,3192,3199,3202,3091,3203,3170,13808,5475,5969,5472,5960,5959,5605,55962,5615,5947,5954,55945,31772,5470,5570,31767,5606,152332,152359,152730,152731,152333,152353,152358,152383,152686,152795,152797,152793,152794", "%d+") do burners[tonumber(g)] = true end
-  local services = table.pack()
-  for g in string.gmatch("2671,2677,2679,2680,2683,31757,2684,2678,30724,2681,2685,2686,6706,16201,6710,37133,37132,16200,16202,30733,6709,6707,6708,55955,55956,152719,151674,151675,151676,151677,155933", "%d+") do services[tonumber(g)] = true end
   local events = table.pack()
   for g, v in string.gmatch("23870=100,24200=50,24207=50,24161=100,30988=100,30989=100,87503=100,87504=50,87505=50,95030=100,30811=25,144989=100,145098=75,144996=100,145114=100,179435=100", "(%d+)=(%d+)") do events[tonumber(g)] = 1 - tonumber(v) / 100 end
-  local cache = table.pack()
+
+  -- Houses and workshops of other mods: the patch in assets.xml runs after those mods and lists all needs, all burners and
+  -- what is derived from what in assets nobody can build (see build.py). It replaces the tables above, which stay in use where it has nothing to say.
+  local learned = false
+  local function learn()
+    local owners, found, left = Static.Factory.GetOutputs(1980117020), table.pack(), 0
+    for _ in pairs(owners) do left = left + 1 end
+    for _ in pairs(Static.Factory.GetInputs(1980117020)) do left = left - 1 end
+    if not (left == 0) then return false end
+    for i, p in pairs(Static.Factory.GetInputs(1980117020)) do
+      local house, need, code = owners[i].Product.Guid, p.Product.Guid, p.Amount
+      local h = found[house]
+      if h == nil then
+        h = table.pack()
+        h.pop = owners[i].Amount
+        h.rates = table.pack()
+        h.locks = table.pack()
+        found[house] = h
+      end
+      -- last digit: 1 only with a boost, 2 the list refers to that of the house it is derived from; which entries it means is not told,
+      -- so all of them stay as they are and the new ones are added
+      if code % 10 > 1 then h.part = true end
+      local product = try(function() return GetProductFromNeed(need) end) or 0
+      if product == 0 then h.gaps = true else
+        local rate = math.floor(code / 10) / 10000000
+        if code % 2 == 1 then rate = -rate end
+        h.rates[product] = rate
+        h.locks[product] = need
+      end
+    end
+    try(function()
+      local list, any = table.pack(), false
+      for _, p in pairs(Static.Factory.GetOutputs(1980117021)) do list[p.Product.Guid] = true any = true end
+      if any then burners = list end
+    end)
+    local any = false
+    for house, h in pairs(found) do
+      if type(house) == "number" and not (h.gaps and houses[house]) then houses[house] = h any = true end
+    end
+    -- a derived house or workshop is like its base in everything the mod has not written down for it
+    try(function()
+      local from, level, own, settle = table.pack(), table.pack(), table.pack(), nil
+      for _, p in pairs(Static.Factory.GetInputs(1980117022)) do from[p.Product.Guid] = p.Amount end
+      for _, p in pairs(Static.Factory.GetOutputs(1980117022)) do
+        local g = p.Product.Guid
+        -- 0: the house has a list of needs of its own, even if there are no goods in it
+        if p.Amount > 0 then level[g] = p.Amount else own[g] = true end
+        any = true
+        -- a house of the game without any needs left: another mod has taken them away
+        if houses[g] and not found[g] then houses[g].rates = table.pack() end
+      end
+      -- the base first, it may be derived itself
+      settle = function(g)
+        local base, h = from[g], houses[g]
+        from[g] = nil
+        if base == nil then return h end
+        -- what the tables above say about the house does not count if it is derived
+        if not found[g] then h = nil end
+        local b = settle(base)
+        level[g] = level[g] or level[base]
+        if burners[base] then burners[g] = true end
+        if b == nil then
+          if h then h.pop = level[g] or h.pop end
+          return h
+        end
+        local new = table.pack()
+        new.pop = level[g] or b.pop
+        new.rates = (h or b).rates
+        new.locks = (h or b).locks
+        if own[g] and not h then new.rates = table.pack() end
+        if h and h.part then
+          for p, r in pairs(b.rates) do
+            if type(p) == "number" and h.rates[p] == nil then h.rates[p] = r h.locks[p] = b.locks[p] end
+          end
+        end
+        houses[g] = new
+        return new
+      end
+      for _, p in pairs(Static.Factory.GetInputs(1980117022)) do settle(p.Product.Guid) end
+    end)
+    return any
+  end
 
   -- full rate including boosts, but without what an incident takes away for a while: illness, unrest, fire, danger nearby
   local function percent(e) return (try(function() return tonumber((string.match(e.ProductivityIncrease, "%d+"))) end) or 0) / 100 end
@@ -55,6 +134,7 @@ if DBF == nil then
     local c = table.pack()
     for _, k in ipairs(table.pack("gen", "genMax", "con", "conMax", "flow")) do c[k] = table.pack() end
     local owner = Participants.GetCurrentParticipantGUID
+    if not learned then learned = try(learn) == true end
 
     for _, o in pairs(factories or Scripts:GetObjectGroupByProperty(Properties.Factory7, owner)) do
       pcall(function()
@@ -105,7 +185,7 @@ if DBF == nil then
           if type(p) == "number" then
             local sat = tonumber(try(function() return area.Economy:GetSatisfaction(h.pop, p) end))
             local need = h.locks[p]
-            local off = (need and not (try(function() return Unlock:IsUnlocked(need) end) == true))
+            local off = (need and try(function() return Unlock:IsUnlocked(need) end) == false)
               or try(function() return Unlock:IsUnlocked(p) end) == false
               or try(function() return area.Economy:GetIsDistributionPaused(p, h.pop) end) == true
               or (r < 0 and (sat or 0) <= 0)
@@ -120,77 +200,9 @@ if DBF == nil then
     return c
   end
 
-  local function num(v)
-    local s = string.gsub(string.format("%.1f", v), "%.0$", "")
-    local lang = tonumber(try(function() return Language.TextLanguage end)) or 0
-    local point = lang == 0 or lang == 5 or lang == 6 or lang == 10 or lang == 11
-    if not point then s = string.gsub(s, "%.", ",") end
-    return s
-  end
-
-  -- mode 1: island of the selected building, mode 2: island in view (build menu),
-  -- mode 3: island a ship exchanges goods with; nothing outside the goods transfer window or on the ship's side of it
-  -- result: 1 kind (0 nothing, 1 all rows, 2 import only), 2 production, 3 consumption, 4 balance, 5 import, 6 good
-  DBF = function(mode, g)
-    if services[g] then return table.pack(0, "", "", "", "", g) end
-    local area, aboard = nil, false
-    if mode == 1 then area = try(function() local a = Selection.Object.Area if a.ID then return a end end) end
-    if mode == 3 then
-      if not (try(function() return InfoTip:CheckInfoTipSource("TransferGoods") end) == true) then return table.pack(0, "", "", "", "", g) end
-      -- the ship's side of the window: its cargo slot is the one under the mouse (or in focus with a gamepad)
-      local cargo = try(function() return ui.Scenes.TransferGoods.SceneData.ShipInventoryData.Cargo end)
-      aboard = cargo and (cargo.HoveredIndex >= 0 or cargo.FocusedIndex >= 0)
-      -- a ship has no island of its own; the window opens next to a trading post, so take the nearest one
-      local ship, best = Selection.Object, nil
-      for _, a in pairs(Participants.ControlledAreaList) do
-        pcall(function()
-          local post = Scripts:GetObject(a.KontorID)
-          if not (post.SessionGuid == ship.SessionGuid) then return end
-          local x, y = post.Position2D.x - ship.Position2D.x, post.Position2D.y - ship.Position2D.y
-          local d = x * x + y * y
-          if best == nil or d < best then best = d area = a end
-        end)
-      end
-      if area == nil then error("no trading post near the ship") end
-    end
-    area = area or Area.Current
-    if not area.IsOwnedByCurrentParticipant then return table.pack(0, "", "", "", "", g) end
-    local id, now = tostring(area.ID), GameClock.PlayTime
-    local c = cache[id]
-    if c == nil or now < c.time or now - c.time > 3000 then
-      c = DBC(area)
-      c.time = now
-      cache[id] = c
-    end
-
-    local gen, con = c.gen[g] or 0, c.con[g] or 0
-    local genMax, conMax = math.max(gen, c.genMax[g] or 0), math.max(con, c.conMax[g] or 0)
-    -- with a full storage producers stop and the stock cannot show what was delivered
-    local full = try(function() return area.Economy:GetStorageAmount(g) >= 0.95 * area.Economy:GetStorageCapacity(g) end) == true
-
-    -- What the stock did beyond production and consumption came in or went out by ship, trade or construction.
-    local ship = try(function() return require("qol-stats-tango").rate(id, g) end)
-    if ship == nil and not (full and genMax > 0) then
-      -- no record yet, for instance just after loading: the game only gives the trend as a whole number
-      ship = try(function() return area.Economy:GetStorageTrend(g) - (c.flow[g] or 0) end)
-      if ship and math.abs(ship) < 0.75 then ship = 0 end
-    end
-    local import = "–"
-    if ship then
-      import = num(ship)
-      if math.abs(ship) < 0.05 then import = "0" elseif ship > 0 then import = "+" .. import end
-    end
-
-    local bal = gen - con + (ship or 0)
-    local text = num(bal)
-    if bal >= 0.05 then text = "<font color='#6FCF5F'>+" .. text .. "</font>"
-    elseif bal <= -0.05 and not full then text = "<font color='#E05A4A'>" .. text .. "</font>"
-    elseif bal > -0.05 then text = "0" end
-    local kind = 1
-    if genMax + conMax < 0.001 then kind = 2 end
-    -- the game refreshes the texts before it hides the rows, so hidden rows keep their texts
-    if aboard then kind = 0 end
-    return table.pack(kind, num(gen) .. "/" .. num(genMax), num(con) .. "/" .. num(conMax), text, import, g)
+  DBB = function(guid)          -- does it burn coal?
+    if not learned then learned = try(learn) == true end
+    return burners[guid] == true
   end
 end
 
@@ -207,6 +219,47 @@ local scan, scanned = nil, false
 
 local function try(f) local ok, v = pcall(f) if ok then return v end return nil end
 local function round(v) return (string.format("%.2f", v):gsub("%.?0+$", "")) end
+
+-- Names, icons and recipes, once per loaded game: the dashboard cannot know those of other mods.
+local told, news = {}, {}           -- what was described; descriptions waiting for their line
+local function tell(kind, guid, describe)
+    if told[guid] then return end
+    told[guid] = true
+    local item = try(describe)
+    if item then news[#news + 1] = { kind, guid .. "|" .. item .. "|" } end
+end
+local function plain(v) return (string.gsub(tostring(v or ""), "[|%c]", " ")) end
+local function amounts(list)
+    local parts = {}
+    for _, p in pairs(list) do parts[#parts + 1] = p.Product.Guid .. ":" .. (string.format("%.4f", p.Amount):gsub("%.?0+$", "")) end
+    return table.concat(parts, ",")
+end
+local function good(g) tell("G", g, function() local a = AssetData(g) return plain(a.Icon) .. "|" .. plain(a.Text) end) end
+
+-- All goods an island can have in stock, a few per tick: a trader may sell what nobody here makes or uses.
+local stored
+local function goods()
+    if stored == nil then
+        stored = {}
+        local seen, again = {}, true
+        for _, p in pairs(Static.Factory.GetInputs(1980117021)) do stored[#stored + 1] = p.Product.Guid seen[p.Product.Guid] = true end
+        while again do                  -- and those derived from them
+            again = false
+            for _, p in pairs(Static.Factory.GetInputs(1980117022)) do
+                local g = p.Product.Guid
+                if seen[p.Amount] and not seen[g] then stored[#stored + 1] = g seen[g] = true again = true end
+            end
+        end
+    end
+    for _ = 1, math.min(5, #stored) do good(table.remove(stored)) end
+end
+local function publish()            -- one line per tick, because writing one takes about 3 ms
+    if not news[1] then return end
+    local kind, line = news[1][1], ""
+    repeat line = line .. table.remove(news, 1)[2]
+    until not news[1] or news[1][1] ~= kind or #line + #news[1][2] > ROOM
+    system.log("ANNODASH " .. kind .. " " .. line)
+end
 
 -- one part of the way through all buildings; the finished lists replace the old ones
 local function look()
@@ -226,6 +279,11 @@ local function look()
                 local l = scan.lists[id] or {}
                 scan.lists[id] = l
                 l[#l + 1] = o
+                if o.IsBlueprint then return end        -- has no cycle time yet
+                tell("F", o.GUID, function()
+                    return string.format("%.0f", o.Factory.CycleTime) .. "|" .. amounts(Static.Factory.GetOutputs(o.GUID)) .. "|"
+                        .. amounts(Static.Factory.GetInputs(o.GUID)) .. "|" .. (DBB(o.GUID) and 1 or 0) .. "|" .. plain(AssetData(o.GUID).Text)
+                end)
             elseif not o.IsBlueprint and not o.Residence.IsAbandoned and not (try(function() return o.Health.IsRuinStateActive end) == true) then
                 local h = scan.houses[id] or {}
                 scan.houses[id] = h
@@ -250,6 +308,7 @@ local function send(area, now, current)
     end
     table.sort(goods)
     for _, g in ipairs(goods) do
+        good(g)
         local gen, con = c.gen[g] or 0, c.con[g] or 0
         local item = g .. ":" .. round(gen) .. ":" .. round(con) .. ":" .. round(math.max(gen, c.genMax[g] or 0)) .. ":" .. round(math.max(con, c.conMax[g] or 0))
             .. ":" .. round(tonumber(try(function() return area.Economy:GetStorageAmount(g) end)) or -1)
@@ -267,6 +326,8 @@ end
 
 local function step()
     look()
+    pcall(goods)
+    publish()
     -- the clock of the savegames; if the game does not hand it out, the dashboard works out the difference to this one
     local now = string.format("%.0f", try(function() return tonumber(tostring(GameClock.CorporationTime)) end)
         or tonumber(tostring(GameClock.PlayTime)))
@@ -281,7 +342,7 @@ local function step()
     if not (here and tostring(all[turn].ID) == tostring(here.ID)) then send(all[turn], now, false) end
 end
 
-function T.Load() ticks, turn, lists, houses, scan, scanned = 0, 0, {}, {}, nil, false end
+function T.Load() ticks, turn, lists, houses, scan, scanned, told, news, stored = 0, 0, {}, {}, nil, false, {}, {}, nil end
 local failed = 0
 function T.Tick()
     ticks = ticks + 1

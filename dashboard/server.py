@@ -3,9 +3,11 @@ import json
 import logging
 import queue
 import re
+import select
 import socket
 import socketserver
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -14,6 +16,7 @@ from model import RANGES
 
 NAME = "AnnoDashboard"              # in the Server header; a second start recognises the first one by it
 PING_S = 15
+LOADS_S = 20                        # a page that was asked for may take so long to open its stream
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".png": "image/png", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".otf": "font/otf", ".ttf": "font/ttf",
          ".woff2": "font/woff2"}
@@ -26,17 +29,33 @@ class Events:
 
     def __init__(self):
         self._lock = threading.Lock()
-        self._pages = set()
+        self._pages, self._left = set(), None               # since when there is no page; may be in the future, see expect()
 
     def open(self):
         page = queue.SimpleQueue()
         with self._lock:
             self._pages.add(page)
+            self._left = None
         return page
 
     def close(self, page):
         with self._lock:
             self._pages.discard(page)
+            self._left = max(self._left or 0, time.monotonic())
+
+    def expect(self, seconds):
+        """A page is on its way: it does not count as missing before that time is over."""
+        with self._lock:
+            self._left = max(self._left or 0, time.monotonic() + seconds)
+
+    def connected(self):
+        with self._lock:
+            return bool(self._pages)
+
+    def left(self):
+        """For how many seconds a page has been missing. 0 if there is one or if none was ever asked for."""
+        with self._lock:
+            return 0 if self._pages or self._left is None else max(0, time.monotonic() - self._left)
 
     def send(self, event):
         """event: a dict, or None to end all streams."""
@@ -46,7 +65,7 @@ class Events:
 
 
 class Server(ThreadingHTTPServer):
-    """Set .app before serving; it needs state(island or "auto") -> dict, good(island, good, span) -> dict or None, events."""
+    """Set .app before serving; it needs state(island or "auto") -> dict, good(island, good, span) -> dict or None, update(), events."""
     daemon_threads = True
     allow_reuse_address = False     # on Windows it would allow two servers on one port
 
@@ -78,6 +97,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Host", "").lower() not in self.server.hosts:
             return self._json({"error": "host"}, 403)
         url = urlsplit(self.path)
+        if url.path == "/":                                 # also a second start, before it opens the page
+            self.server.app.events.expect(LOADS_S)
         if not url.path.startswith("/api/"):
             return self._file(unquote(url.path))
         query, app = {k: v[-1] for k, v in parse_qs(url.query).items()}, self.server.app
@@ -101,11 +122,21 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": "internal"}, 500)
         self._json(answer or {"error": "unknown"}, 200 if answer else 404)
 
+    def do_POST(self):
+        self.close_connection = True                # a body, if there is one, is not read
+        if self.path != "/api/update":
+            return self._refuse()
+        host = self.headers.get("Host", "").lower()
+        if host not in self.server.hosts or self.headers.get("Origin") != f"http://{host}":        # some other web page
+            return self._json({"error": "host"}, 403)
+        self.server.app.update()
+        self._json({"ok": True})
+
     def _refuse(self):
         self.close_connection = True                # a body, if there is one, is not read
         self._json({"error": "method"}, 405)
 
-    do_HEAD = do_POST = do_PUT = do_PATCH = do_DELETE = do_OPTIONS = _refuse
+    do_HEAD = do_PUT = do_PATCH = do_DELETE = do_OPTIONS = _refuse
 
     def _send(self, body, kind, status=200, cache="no-store"):
         self.send_response(status)
@@ -143,11 +174,16 @@ class Handler(BaseHTTPRequestHandler):
         page = self.server.app.events.open()
         try:
             self.wfile.write(b"retry: 2000\n\n")
+            ping = time.monotonic() + PING_S
             while True:
                 try:
-                    event = page.get(timeout=PING_S)
+                    event = page.get(timeout=min(1, PING_S))
                 except queue.Empty:
-                    self.wfile.write(b": still here\n\n")
+                    if select.select([self.connection], [], [], 0)[0] and not self.connection.recv(1, socket.MSG_PEEK):
+                        return                      # the page was closed; writing would notice it much later
+                    if time.monotonic() >= ping:
+                        self.wfile.write(b": still here\n\n")
+                        ping = time.monotonic() + PING_S
                     continue
                 if event is None:
                     return

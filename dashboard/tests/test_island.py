@@ -399,6 +399,22 @@ class Log(unittest.TestCase):
             (8644, 37000123, True, "Porto [1] Ägy", {2077: [14, 12, 16.8, 12, 198, 200], 2085: [0, .25, 1, 1, -1, -1], 2137: [.5, 1, 2, 1, 3, 200]}),
             (9476, 37001000, False, "Rest", {2077: [2, 2, 2, 2, 2, 2]}), (9476, 37002000, False, "Rest", {})])
 
+    def test_a_load_is_told_before_the_descriptions_that_follow_it(self):
+        got, t = [], int(time.time())
+        self.log.on_load, self.log.on_news = lambda: got.append("load"), lambda kind, fields: got.append(kind)
+        head = "[Lua: Console] @live-stats-dashboard/live-stats-dashboard.lua(196): ANNODASH "
+        self.write(t, (t - 60, "rdgs::CMetaGameLoader::LoadCorporationFromBuffers: Load Corporation [Autosave 1]"), (t, head + "G 2137|data/x.png|Brot|"))
+        self.log.poll()
+        self.assertEqual(got, ["load", "G"])
+
+    def test_descriptions_of_the_live_mod(self):
+        got, t = [], int(time.time())
+        self.log.on_news = lambda kind, fields: got.append((kind, *fields))
+        head = "[Lua: Console] @live-stats-dashboard/live-stats-dashboard.lua(196): ANNODASH "
+        self.write(t, (t - 3600, head + "G 2137|data/x.png|Brot|900201||Pech [1]|"), (t, head + "F 5472|60000|2129:1|2079:1|1|Schmiede|5473|600"))    # cut off
+        self.log.poll()                                                     # an hour old, but still true
+        self.assertEqual(got, [("G", "2137", "data/x.png", "Brot"), ("G", "900201", "", "Pech [1]"), ("F", "5472", "60000", "2129:1", "2079:1", "1", "Schmiede")])
+
     def test_midnight_and_long_gaps(self):
         t = 1797981600 // 86400 * 86400 + 23 * 3600  # 23:00 UTC
         lines = [(t + 3600 * h, "Something: else") for h in range(30)]

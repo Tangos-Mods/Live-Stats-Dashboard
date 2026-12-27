@@ -500,11 +500,11 @@ class Model:
                 "inputs": [node for node, _ in below]}, trouble
 
     def _makers(self, key, good):
-        """Buildings that make a good; those of the island's province if the provinces differ."""
+        """Buildings that make a good; those of the island's province if the provinces differ, and what stands there."""
         session = next((i["session"] for i in self.islands() if i["key"] == key), None)
         region = self.data.get("regions", {}).get(str(session))
-        makers = self.makers.get(good, [])
-        return [g for g in makers if region in self.data["buildings"][g].get("regions", ())] or makers
+        makers, built = self.makers.get(good, []), self._built(key)
+        return [g for g in makers if built.get(g) or region in self.data["buildings"][g].get("regions", ())] or makers
 
     def _built(self, key):
         saved = self._saved(key)

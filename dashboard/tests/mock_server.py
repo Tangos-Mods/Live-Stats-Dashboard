@@ -10,6 +10,9 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 WEB = Path(__file__).resolve().parent.parent / "web"
+sys.path.insert(0, str(WEB.parent))
+import mods, updates
+
 CLOCK = 41_000_000                                  # newest game time in ms
 
 SCENARIOS = {
@@ -34,6 +37,12 @@ SCENARIOS = {
     "moving": "other figures in every answer, as with the live mod",
     "small": "storage for 475 t",
     "stale": "figures of the last session: live ones, but none since the start",
+    "update": "there is a newer release",
+    "updating": "the newer release is being downloaded",
+    "noupdate": "the update failed",
+    "oldmod": "the mod in the game is too old for this dashboard",
+    "replaced": "after the first answer there is another version of the program",
+    "vanished": "after the first answer there is none, during an update",
     "error": "the server answers with status 500",
 }
 
@@ -47,6 +56,7 @@ NAMES = {
     2145: "Togen", 2146: "Halsketten", 2150: "Schrifttafeln", 2151: "Feines Glas", 2147: "Liegen", 2166: "Lyren", 2179: "Marmor",
     2152: "Mosaike", 2075: "Pferde", 2087: "Störe", 31697: "Golderz", 31698: "Gold", 8558: "Kaviar", 2132: "Schmalz", 2123: "Holzfurniere",
 }
+STEPS = {"update": "new", "updating": "loading", "noupdate": "failed", "vanished": "loading"}
 # good: (building, inputs)
 RECIPES = {
     2137: ("Bäckerei", [2119, 2085]), 2119: ("Mühle", [2069]), 2069: ("Weizenfarm", []), 2085: ("Köhlerei", [2077]), 2077: ("Holzfäller", []),
@@ -160,7 +170,9 @@ def state(scenario, wanted):
                 g.update(prod=round(g["prod_max"] * random.random(), 2), stock=random.randrange(600))
     return {"status": {"game": scenario != "closed", "paused": scenario == "paused", "live": live, "live_age": 40 if live == "on" and scenario != "stale" else None,
                        "save_age": None if scenario in ("nosave", "empty") else 187, "play": None if scenario == "empty" else "Livia Drusilla",
-                       "lang": "en" if scenario == "english" else "de"},
+                       "lang": "en" if scenario == "english" else "de", "version": "" if scenario == "off" else "1.2.3",
+                       "update": {"version": "1.3.0", "step": STEPS[scenario], "page": updates.PAGE} if scenario in STEPS else None,
+                       "old_mod": {"version": "1.0.0", "page": mods.PAGE} if scenario == "oldmod" else None},
             "current": current(scenario), "islands": known, "island": island}
 
 
@@ -227,11 +239,20 @@ class Handler(SimpleHTTPRequestHandler):
         query = {k: v[0] for k, v in parse_qs(url.query).items()}
         scenario = query.get("scenario") or parse_qs(urlsplit(self.headers.get("Referer", "")).query).get("scenario", ["live"])[0]
         if not url.path.startswith("/api/"):
+            self.server.files.append(self.path)
             return super().do_GET()
         if scenario == "error":
             return self.answer({"error": "mock"}, 500)
         if url.path == "/api/state":
-            return self.answer(state(scenario, query.get("island", "auto")))
+            self.server.asked.append(scenario)
+            again = self.server.asked.count(scenario) > 1
+            if scenario == "vanished" and again:
+                self.close_connection = True
+                return
+            answer = state(scenario, query.get("island", "auto"))
+            if scenario == "replaced" and again:
+                answer["status"]["version"] = "1.3.0"
+            return self.answer(answer)
         if url.path == "/api/good":
             good = int(query["good"])
             if good not in (g["id"] for g in goods_of(int(query["island"]), scenario)):
@@ -266,7 +287,7 @@ class Handler(SimpleHTTPRequestHandler):
 def serve(port=53171, stream=True):
     """stream=False ends the event stream at once: headless browsers wait for open requests."""
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    server.daemon_threads, server.stream = True, stream
+    server.daemon_threads, server.stream, server.asked, server.files = True, stream, [], []
     return server
 
 

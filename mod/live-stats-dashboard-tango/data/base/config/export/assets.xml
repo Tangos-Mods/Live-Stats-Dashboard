@@ -1,0 +1,18 @@
+<ModOps>
+<ModOp Append="//Asset[Values/Standard/GUID='115266']"><Asset><Template>Production</Template><Values><Standard><GUID>1980117020</GUID><Name>Live Stats Dashboard Needs</Name></Standard><FactoryBase><FactoryInputs /><FactoryOutputs /></FactoryBase></Values></Asset><Asset><Template>Production</Template><Values><Standard><GUID>1980117021</GUID><Name>Live Stats Dashboard Goods</Name></Standard><FactoryBase><FactoryInputs /><FactoryOutputs /></FactoryBase></Values></Asset><Asset><Template>Production</Template><Values><Standard><GUID>1980117022</GUID><Name>Live Stats Dashboard Heirs</Name></Standard><FactoryBase><FactoryInputs /><FactoryOutputs /></FactoryBase></Values></Asset></ModOp>
+<ModOp Add="//Values/Residence7/NeedsList/Item[Need and NeedConsumptionRate]"><DashRow><Item><Product><ModValue Insert="../../../Need/text()" /></Product><Amount><ModValue Insert="round(../../../NeedConsumptionRate * 10000000) * 10 + count(../../../IsOnlyAvailableThroughBuff[.='1']) + 2 * count(../../../../Item[VectorElement/InheritedIndex][1])" /></Amount></Item><Item><Product><ModValue Insert="../../../../../../Standard/GUID/text()" /></Product><Amount><ModValue Insert="../../../../../PopulationLevel/text()" /></Amount></Item></DashRow></ModOp>
+<ModOp Add="//Values[Product/StorageLevel='Building' and not(Product/IsAbstract='1')]"><DashRow><Item><Product><ModValue Insert="../../../Standard/GUID/text()" /></Product><Amount>1</Amount></Item></DashRow></ModOp>
+<ModOp Add="//Values[FactoryBase/NeedsFuelInput='1']"><DashRow><Item><Product><ModValue Insert="../../../Standard/GUID/text()" /></Product><Amount>1</Amount></Item></DashRow></ModOp>
+<ModOp Add="//Asset[BaseAssetGUID]/Values[not(FactoryBase/NeedsFuelInput='0') and not(Product/IsAbstract='1') and not(Product/StorageLevel!='Building')]"><DashRowBase><Item><Product><ModValue Insert="../../../Standard/GUID/text()" /></Product><Amount><ModValue Insert="../../../../BaseAssetGUID/text()" /></Amount></Item></DashRowBase></ModOp>
+<ModOp Add="//Values[Residence7/PopulationLevel]"><DashRowLevel><Item><Product><ModValue Insert="../../../Standard/GUID/text()" /></Product><Amount><ModValue Insert="../../../Residence7/PopulationLevel/text()" /></Amount></Item></DashRowLevel></ModOp>
+<ModOp Add="//Values[Residence7/NeedsList and not(Residence7/NeedsList/Item/VectorElement/InheritedIndex)]"><DashRowLevel><Item><Product><ModValue Insert="../../../Standard/GUID/text()" /></Product><Amount>0</Amount></Item></DashRowLevel></ModOp>
+<ModOp Add="//Values[Standard/GUID='1980117020']/FactoryBase/FactoryInputs" Content="//NeedsList/Item/DashRow/Item[1]" />
+<ModOp Add="//Values[Standard/GUID='1980117020']/FactoryBase/FactoryOutputs" Content="//NeedsList/Item/DashRow/Item[2]" />
+<ModOp Add="//Values[Standard/GUID='1980117021']/FactoryBase/FactoryInputs" Content="//Values[Product]/DashRow/Item" />
+<ModOp Add="//Values[Standard/GUID='1980117021']/FactoryBase/FactoryOutputs" Content="//Values[FactoryBase]/DashRow/Item" />
+<ModOp Add="//Values[Standard/GUID='1980117022']/FactoryBase/FactoryInputs" Content="//Values/DashRowBase/Item" />
+<ModOp Add="//Values[Standard/GUID='1980117022']/FactoryBase/FactoryOutputs" Content="//Values/DashRowLevel/Item" />
+<ModOp Remove="//DashRow" />
+<ModOp Remove="//DashRowBase" />
+<ModOp Remove="//DashRowLevel" />
+</ModOps>
