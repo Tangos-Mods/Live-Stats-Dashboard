@@ -1,8 +1,10 @@
-"""Builds the download for the releases: python tools/build.py <version> -> dist/Live-Stats-Dashboard.exe
+"""Builds the download for the releases: python tools/build.py <version> -> dist/Live-Stats-Dashboard.zip
 
-Needs Windows, Python 3.12 from python.org (64 bit) and Pillow. The EXE is a small launcher that carries the dashboard and just
-enough of this Python to run it, so nobody has to install anything. It contains no files of the game.
+Needs Windows, Python 3.12 from python.org (64 bit) and Pillow. The ZIP holds one folder: a small launcher, the dashboard and just
+enough of this Python to run it, so nobody has to install anything. Everything lies open in there, nothing unpacks itself: virus
+scanners do not like that. It contains no files of the game.
 """
+import hashlib
 import html
 import importlib.metadata
 import os
@@ -20,7 +22,7 @@ import PIL
 ROOT = Path(__file__).resolve().parent.parent
 PYTHON, PILLOW = Path(sys.base_prefix), Path(PIL.__file__).parent
 COMPILER = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
-LATEST = "https://api.github.com/repos/Tangos-Mods/Live-Stats-Dashboard/releases/latest"       # where the EXE looks for updates
+LATEST = "https://api.github.com/repos/Tangos-Mods/Live-Stats-Dashboard/releases/latest"       # where the launcher looks for updates
 TAG = f"python{sys.version_info.major}{sys.version_info.minor}"
 PROGRAM = ("pythonw.exe", f"{TAG}.dll", "python3.dll", "vcruntime140.dll", "vcruntime140_1.dll")
 MODULES = ("_ctypes.pyd", "libffi-8.dll", "_sqlite3.pyd", "sqlite3.dll", "_socket.pyd", "select.pyd", "_queue.pyd", "_elementtree.pyd",
@@ -62,11 +64,11 @@ def runtime(target):
     shutil.copy(next(pillow.locate_file(f) for f in pillow.files if f.name == "LICENSE"), target / "LICENSE-Pillow.txt")
 
 
-def launcher(version, payload, program, latest=LATEST, *options):
-    """Compiles tools/launcher.cs with the payload inside."""
+def launcher(version, program, latest=LATEST, *options):
+    """Compiles tools/launcher.cs."""
     source = Path(program).with_suffix(".cs")
     source.write_text((ROOT / "tools/launcher.cs").read_text("utf-8").replace("@VERSION@", version).replace("@LATEST@", latest), "utf-8-sig")
-    subprocess.run([COMPILER, "/nologo", "/target:winexe", "/optimize", f"/resource:{payload},payload.zip",
+    subprocess.run([COMPILER, "/nologo", "/target:winexe", "/optimize",
                     "/reference:System.Windows.Forms.dll", "/reference:System.Web.Extensions.dll", "/reference:System.IO.Compression.dll",
                     "/reference:System.IO.Compression.FileSystem.dll", *options, f"/out:{program}", source], check=True)
     source.unlink()
@@ -76,24 +78,21 @@ def main(version):
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         sys.exit("version must look like 1.2.3")
     dist = ROOT / "dist"
-    folder = dist / "payload"                                   # what the EXE unpacks on the user's PC
-    shutil.rmtree(folder, ignore_errors=True)
+    folder = dist / "Live-Stats-Dashboard"                      # the names are the same in every release: updates look for them,
+    shutil.rmtree(folder, ignore_errors=True)                   # and mod.io links to the ZIP
     app = folder / "app"
     shutil.copytree(ROOT / "dashboard", app, ignore=lambda path, names: (
         {"data", "tests", "icons", "fonts", "__pycache__"} & set(names)))        # own figures and files of the game stay here
     (app / "version.txt").write_text(version, "utf-8")          # shown in the title of the window
     runtime(folder / "runtime")
     shutil.copy(ROOT / "LICENSE", folder / "LICENSE.txt")
-    payload = dist / "payload.zip"
-    with zipfile.ZipFile(payload, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+    launcher(version, folder / "Live-Stats-Dashboard.exe", LATEST, f"/win32icon:{app / 'web/app.ico'}")
+    archive = dist / "Live-Stats-Dashboard.zip"
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for file in sorted(folder.rglob("*")):
             if file.is_file():
-                z.write(file, file.relative_to(folder).as_posix())
-    program = dist / "Live-Stats-Dashboard.exe"                 # the same name in every release: mod.io links to it, updates look for it
-    launcher(version, payload, program, LATEST, f"/win32icon:{app / 'web/app.ico'}")
-    payload.unlink()
-    shutil.rmtree(folder)
-    print(f"{program}: {program.stat().st_size / 1e6:.1f} MB")
+                z.write(file, file.relative_to(dist).as_posix())
+    print(f"{archive}: {archive.stat().st_size / 1e6:.1f} MB, SHA-256 {hashlib.sha256(archive.read_bytes()).hexdigest()}")
 
 
 if __name__ == "__main__":

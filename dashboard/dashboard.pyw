@@ -207,7 +207,8 @@ class App:
         self.log.on_news = self.mods.hear
         self.log.on_load = self.on_load
         self.old_mod = None                                 # version of the live mod in the game if it is too old
-        self.updates = updates.Updates(os.environ.get("LIVE_STATS_EXE"), sys.argv[1:], lambda: self.events.send({"type": "data"}))
+        self.updates = updates.Updates(os.environ.get("LIVE_STATS_EXE"), sys.argv[1:], lambda: self.events.send({"type": "data"}),
+                                       os.environ.get("LIVE_STATS_UPDATE_FAILED"))
         self.update = self.updates.start
         self.current = self.loaded = None                   # island on screen, last load
         self.language = places.game_language()

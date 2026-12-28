@@ -1,6 +1,5 @@
-// The program people double-click. It carries the dashboard and the Python for it inside itself,
-// unpacks them once into the user's profile and starts the dashboard. For the dashboard it also looks for a newer
-// release and replaces itself by it: --check, --update <process id of the dashboard> <arguments of the dashboard>.
+// The program people double-click. It starts the dashboard with the Python that lies next to it. For the dashboard it also looks
+// for a newer release and puts it in the place of this one: --check, --update <process id of the dashboard> <its arguments>.
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -13,21 +12,30 @@ using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Live Stats Dashboard (Tango)")]
 [assembly: AssemblyProduct("Live Stats Dashboard (Tango)")]
+[assembly: AssemblyDescription("Goods dashboard for Anno 117: Pax Romana")]
+[assembly: AssemblyCompany("Tangos-Mods")]
+[assembly: AssemblyCopyright("Copyright (C) 2026 Tango, GPL-3.0, github.com/Tangos-Mods/Live-Stats-Dashboard")]
 [assembly: AssemblyVersion("@VERSION@.0")]
 
 static class Launcher
 {
+    const string Program = "Live-Stats-Dashboard.exe";          // its name in the ZIP; people may rename it
     static readonly string Self = Assembly.GetExecutingAssembly().Location;
-    static readonly string Fresh = Self + ".update-new", Old = Self + ".update-old";
+    static readonly string Home = Path.GetDirectoryName(Self);
+    // During an update: the download, what was unpacked from it, and what it replaces.
+    static readonly string Zip = Path.Combine(Home, "update-new.zip"), New = Path.Combine(Home, "update-new"), Old = Path.Combine(Home, "update-old");
+    static readonly string Fresh = Path.Combine(New, "Live-Stats-Dashboard");
 
     static int Main(string[] arguments)
     {
+        SetDefaultDllDirectories(0x800);                        // Windows' own libraries only, none that lie next to this program
         if (arguments.Length > 0 && (arguments[0] == "--check" || arguments[0] == "--update"))
             try
             {
@@ -44,31 +52,26 @@ static class Launcher
         bool german = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "de";
         try
         {
-            string folder;
-            using (Mutex alone = new Mutex(false, "Live Stats Dashboard launcher"))     // the EXE may be started twice at once
+            Alone(() =>
             {
-                try { alone.WaitOne(60000); }
-                catch (AbandonedMutexException) { }
-                folder = Unpack();
-                Replace(folder);
-                try { alone.ReleaseMutex(); }
-                catch (ApplicationException) { }                // the other one took longer than a minute
-            }
-            ProcessStartInfo start = new ProcessStartInfo(Python(folder), Line(new[] { Script(folder) }.Concat(arguments)));
+                Repair();
+                if (!Complete(Home))
+                    throw new Exception(german
+                        ? "Entpacke zuerst die ganze ZIP-Datei und starte das Programm dann aus dem entpackten Ordner. Es braucht die Dateien, die dort neben ihm liegen.\n\nFür den Desktop kannst du eine Verknüpfung anlegen."
+                        : "Extract the whole ZIP file first, then start the program from the extracted folder. It needs the files next to it.\n\nFor your desktop you can create a shortcut.");
+                Stop(folder => folder != Home);
+                RemoveFormer();
+            });
+            ProcessStartInfo start = new ProcessStartInfo(Python(Home), Line(new[] { Script(Home) }.Concat(arguments)));
             start.UseShellExecute = false;
-            start.WorkingDirectory = Path.Combine(folder, "app");
+            start.WorkingDirectory = Home;
             start.EnvironmentVariables["LIVE_STATS_EXE"] = Self;                    // so that the dashboard can ask for updates
             Process dashboard = Process.Start(start);
-            Remove(Fresh);
-            Remove(Old);
             // 0: a dashboard was already running, 2: it has shown the reason itself
             if (dashboard.WaitForExit(5000) && dashboard.ExitCode != 0 && dashboard.ExitCode != 2)
-            {
-                TryDelete(folder);                              // so that the next start unpacks everything again
                 throw new Exception(german
-                    ? "Das Dashboard ist gleich wieder ausgegangen. Vielleicht sperrt ein Virenscanner eine Datei. Starte die EXE noch einmal."
-                    : "The dashboard stopped right after the start. A virus scanner may be blocking a file. Start the EXE again.");
-            }
+                    ? "Das Dashboard ist gleich wieder ausgegangen. Vielleicht sperrt ein Virenscanner eine Datei. Starte das Programm noch einmal oder entpacke die ZIP-Datei neu."
+                    : "The dashboard stopped right after the start. A virus scanner may be blocking a file. Start the program again, or extract the ZIP file once more.");
             return 0;
         }
         catch (Exception error)
@@ -78,50 +81,85 @@ static class Launcher
         }
     }
 
-    static string Line(IEnumerable<string> arguments) { return string.Join(" ", arguments.Select(a => "\"" + a + "\"")); }
     static string Python(string folder) { return Path.Combine(folder, "runtime", "pythonw.exe"); }
     static string Script(string folder) { return Path.Combine(folder, "app", "dashboard.pyw"); }
     static bool Complete(string folder) { return File.Exists(Python(folder)) && File.Exists(Script(folder)); }
 
-    // %LOCALAPPDATA%\Live Stats Dashboard\program\<this build>, unpacked if it is not there yet
-    static string Unpack()
+    // Arguments as a program takes them apart again: a quote and the backslashes before it need one backslash more each.
+    static string Line(IEnumerable<string> arguments)
+    {
+        StringBuilder line = new StringBuilder();
+        foreach (string argument in arguments)
+        {
+            int slashes = 0;
+            line.Append(line.Length > 0 ? " \"" : "\"");
+            foreach (char c in argument)
+            {
+                if (c == '"') line.Append('\\', slashes + 1);
+                slashes = c == '\\' ? slashes + 1 : 0;
+                line.Append(c);
+            }
+            line.Append('\\', slashes).Append('"');
+        }
+        return line.ToString();
+    }
+
+    // The program may be started twice at once, or during an update.
+    static void Alone(Action work)
+    {
+        Mutex mutex = null;
+        bool mine = false;
+        try
+        {
+            mutex = new Mutex(false, "Live Stats Dashboard launcher");
+            mine = mutex.WaitOne(60000);                        // else the other one takes too long: go on without it
+        }
+        catch (AbandonedMutexException) { mine = true; }
+        catch (UnauthorizedAccessException) { }                 // the name belongs to somebody else
+        catch (WaitHandleCannotBeOpenedException) { }
+        try { work(); }
+        finally
+        {
+            if (mine) mutex.ReleaseMutex();
+            if (mutex != null) mutex.Dispose();
+        }
+    }
+
+    // Other dashboards make way for this one. They run in <folder>\runtime.
+    static void Stop(Predicate<string> chosen)
+    {
+        foreach (Process process in Process.GetProcessesByName("pythonw"))
+            try
+            {
+                string folder = Path.GetDirectoryName(Path.GetDirectoryName(process.MainModule.FileName));
+                if (folder != null && Complete(folder) && chosen(string.Equals(folder, Home, StringComparison.OrdinalIgnoreCase) ? Home : folder)) Stop(process);
+            }
+            catch (Win32Exception) { }                          // of another user, or it is just ending
+            catch (InvalidOperationException) { }
+            catch (NullReferenceException) { }                  // MainModule while a process starts or ends
+    }
+
+    static void Stop(Process process)
+    {
+        TerminateProcess(process.Handle, 0);                    // Kill() ends it with -1, a crash for its launcher
+        process.WaitForExit(5000);
+    }
+
+    // Up to version 1.2.0 the program unpacked itself into the user's profile.
+    static void RemoveFormer()
     {
         string local = Environment.GetEnvironmentVariable("LOCALAPPDATA") ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         string programs = Path.Combine(local, "Live Stats Dashboard", "program");
-        string folder = Path.Combine(programs, "@VERSION@-" + typeof(Launcher).Module.ModuleVersionId.ToString("N").Substring(0, 8));
-        if (Complete(folder)) return folder;
-        string fresh = folder + ".new" + Process.GetCurrentProcess().Id;
-        using (Stream payload = Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.zip"))
-        using (ZipArchive archive = new ZipArchive(payload))
-            archive.ExtractToDirectory(fresh);
-        if (Complete(folder)) { TryDelete(fresh); return folder; }      // started twice at the same time
-        if (Directory.Exists(folder)) Directory.Delete(folder, true);
-        Retry(() => Directory.Move(fresh, folder));
-        return folder;
-    }
-
-    // Other versions make way for this one: a running dashboard is stopped, then its files are removed.
-    // Leftovers of an unpacking that was cut short go as well.
-    static void Replace(string folder)
-    {
-        string programs = folder.Substring(0, folder.LastIndexOf('\\'));           // spelled as in folder
-        foreach (string old in Directory.GetDirectories(programs))
+        if (!Directory.Exists(programs) || Home.StartsWith(programs, StringComparison.OrdinalIgnoreCase)) return;
+        try
         {
-            if (old == folder) continue;
-            foreach (Process process in Process.GetProcessesByName("pythonw"))
-                try
-                {
-                    if (!process.MainModule.FileName.StartsWith(old + "\\", StringComparison.OrdinalIgnoreCase)) continue;
-                    TerminateProcess(process.Handle, 0);                // Kill() ends it with -1, a crash for its launcher
-                    process.WaitForExit(5000);
-                }
-                catch (Win32Exception) { }                              // of another user, or it is just ending
-                catch (InvalidOperationException) { }
-                catch (NullReferenceException) { }                      // MainModule while a process starts or ends
-            try { Directory.Move(old, old + ".old"); TryDelete(old + ".old"); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            string old = programs + ".old";
+            if (Directory.Exists(old)) Directory.Delete(old, true);
+            Directory.Move(programs, old);                      // all of it, or nothing if something is still in use
+            Directory.Delete(old, true);
         }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     sealed class Release { public string Version, Url, Hash; }
@@ -129,7 +167,7 @@ static class Launcher
     // The newest release if it is newer than this program, else null.
     static Release Newer()
     {
-        ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;         // TLS 1.2, which .NET does not offer by itself here
+        ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;          // TLS 1.2, which .NET does not offer by itself here
         string text;
         using (WebResponse answer = Get("@LATEST@"))
         using (StreamReader reader = new StreamReader(answer.GetResponseStream()))
@@ -140,7 +178,7 @@ static class Launcher
         foreach (Dictionary<string, object> asset in (object[])release["assets"])
         {
             string hash = asset["digest"] as string ?? "";
-            if ((string)asset["name"] == "Live-Stats-Dashboard.exe" && hash.StartsWith("sha256:"))
+            if ((string)asset["name"] == "Live-Stats-Dashboard.zip" && hash.StartsWith("sha256:"))
                 return new Release { Version = version, Url = (string)asset["browser_download_url"], Hash = hash.Substring(7) };
         }
         return null;
@@ -154,63 +192,129 @@ static class Launcher
         return request.GetResponse();
     }
 
-    // Puts the new program in the place of this one, whatever its name is there, and starts it. It ends the old dashboard, see Replace().
-    // Without a newer release this program is the new one already, and that dashboard is older.
-    static void Update(Release release, int dashboard, string line)
+    // Loads and unpacks the new version while the dashboard goes on, then closes it, puts the new files in the place of the old ones
+    // and starts again. If that fails, the old version comes back.
+    static void Update(Release release, int id, string line)
     {
-        try
+        if (release == null) throw new Exception("there is no newer version");
+        using (Process dashboard = Process.GetProcessById(id))                      // throws if it was closed
         {
-            Environment.CurrentDirectory = Path.GetDirectoryName(Self);              // not in the unpacked old program, which is to be removed
-            if (release == null)
-            {
-                Start(dashboard, line);
-                return;
-            }
-            Remove(Fresh);
-            using (WebResponse answer = Get(release.Url))
-            using (FileStream file = File.Create(Fresh))
-            {
-                File.SetAttributes(Fresh, FileAttributes.Hidden);                   // many keep the program on their desktop
-                answer.GetResponseStream().CopyTo(file);
-            }
-            using (FileStream file = File.OpenRead(Fresh))
-            using (SHA256 sha = SHA256.Create())
-                if (BitConverter.ToString(sha.ComputeHash(file)).Replace("-", "").ToLowerInvariant() != release.Hash)
-                    throw new Exception("the download has a wrong checksum");
-            File.SetAttributes(Fresh, FileAttributes.Normal);
-            Remove(Old);
-            Retry(() => File.Move(Self, Old));                  // Windows lets a running program be renamed, but not overwritten
+            IntPtr handle = dashboard.Handle;                                       // from now on the number belongs to this process
+            Environment.CurrentDirectory = Home;                                    // not in a folder that is to be replaced
+            // opened once and for nobody else, so what is unpacked is what was checked; while it is open, no start tidies up here
+            FileStream file = new FileStream(Zip, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
             try
             {
-                Retry(() => File.Move(Fresh, Self));
-                Start(dashboard, line);
+                try { Unpack(release, file); }
+                catch
+                {
+                    Clear(New);
+                    throw;
+                }
+                Alone(() =>
+                {
+                    if (dashboard.HasExited)
+                    {
+                        Clear(New);
+                        throw new Exception("the dashboard was closed");
+                    }
+                    Stop(dashboard);
+                    Stop(folder => folder == Home);
+                    try
+                    {
+                        Swap();
+                        Start(line, null);
+                    }
+                    catch (Exception error)
+                    {
+                        Restore();
+                        Start(line, error.Message);
+                        throw;
+                    }
+                    finally { Drop(file); }                                         // the program just started waits for us and tidies up
+                    Clear(New);
+                });
             }
-            catch
-            {
-                Remove(Self);
-                Retry(() => File.Move(Old, Self));
-                throw;
-            }
-            File.SetAttributes(Old, FileAttributes.Hidden);     // until the new program has removed it
-        }
-        catch
-        {
-            if (File.Exists(Self)) Remove(Fresh);
-            throw;
+            finally { Drop(file); }
         }
     }
 
-    static void Start(int dashboard, string line)
+    static void Unpack(Release release, FileStream file)
     {
-        if (Process.GetProcessById(dashboard).HasExited) throw new Exception("the dashboard was closed");           // or GetProcessById throws
+        using (WebResponse answer = Get(release.Url)) answer.GetResponseStream().CopyTo(file);
+        file.Position = 0;
+        using (SHA256 sha = SHA256.Create())
+            if (BitConverter.ToString(sha.ComputeHash(file)).Replace("-", "").ToLowerInvariant() != release.Hash)
+                throw new Exception("the download has a wrong checksum");
+        Clear(New);
+        Clear(Old);
+        using (ZipArchive archive = new ZipArchive(file, ZipArchiveMode.Read, true)) archive.ExtractToDirectory(New);
+        if (!Complete(Fresh) || !File.Exists(Path.Combine(Fresh, Program))) throw new Exception("the download is incomplete");
+    }
+
+    static void Drop(FileStream file)
+    {
+        file.Dispose();
+        Clear(Zip);
+    }
+
+    static string Place(string entry)
+    {
+        string name = Path.GetFileName(entry);
+        return name == Program ? Self : Path.Combine(Home, name);
+    }
+
+    // The program itself comes last: Windows lets a running one be renamed, but not overwritten.
+    static void Swap()
+    {
+        Directory.CreateDirectory(Old);
+        foreach (string entry in Directory.GetFileSystemEntries(Fresh).OrderBy(e => Path.GetFileName(e) == Program))
+        {
+            if (File.Exists(Place(entry)) || Directory.Exists(Place(entry))) Move(Place(entry), Path.Combine(Old, Path.GetFileName(entry)));
+            Move(entry, Place(entry));
+        }
+    }
+
+    static void Restore()
+    {
+        foreach (string entry in Directory.GetFileSystemEntries(Old).OrderBy(e => Path.GetFileName(e) != Program))
+        {
+            Clear(Place(entry));
+            Move(entry, Place(entry));
+        }
+        Clear(New);
+        Clear(Old);
+    }
+
+    // What an update has left behind. If it was cut short, the old version comes back.
+    static void Repair()
+    {
+        try { File.Delete(Zip); }
+        catch (IOException) { return; }                         // an update is running
+        if (File.Exists(Path.Combine(Fresh, Program)) && Directory.Exists(Old)) Restore();      // the program would have been the last
+        Clear(New);
+        Clear(Old);
+    }
+
+    // failure: why the update did not work, or null
+    static void Start(string line, string failure)
+    {
         ProcessStartInfo start = new ProcessStartInfo(Self, line) { UseShellExecute = false };
         start.EnvironmentVariables["LIVE_STATS_UPDATED"] = "1";                     // the page is open already
+        start.EnvironmentVariables.Remove("LIVE_STATS_UPDATE_FAILED");
+        if (failure != null) start.EnvironmentVariables["LIVE_STATS_UPDATE_FAILED"] = failure;
         Process.Start(start).Dispose();
     }
 
-    static void Remove(string file)
+    static void Move(string from, string to)
     {
-        try { Retry(() => File.Delete(file)); }
+        Retry(() => { if (File.Exists(from)) File.Move(from, to); else Directory.Move(from, to); });
+    }
+
+    // Removes a file or a folder, or leaves it for the next start.
+    static void Clear(string path)
+    {
+        try { Retry(() => { if (Directory.Exists(path)) Directory.Delete(path, true); else File.Delete(path); }); }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
     }
@@ -232,11 +336,5 @@ static class Launcher
     }
 
     [DllImport("kernel32.dll")] static extern bool TerminateProcess(IntPtr process, uint exitCode);
-
-    static void TryDelete(string folder)
-    {
-        try { Directory.Delete(folder, true); }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
-    }
+    [DllImport("kernel32.dll")] static extern bool SetDefaultDllDirectories(uint folders);
 }

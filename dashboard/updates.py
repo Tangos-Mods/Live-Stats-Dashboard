@@ -1,23 +1,24 @@
-"""Newer releases. The EXE that started this dashboard looks for them and replaces itself, see tools/launcher.cs."""
+"""Newer releases. The EXE that started this dashboard looks for them and puts them in its place, see tools/launcher.cs."""
 import logging
 import os
 import re
 import subprocess
 import tempfile
 import threading
-import time
 
 PAGE = "https://github.com/Tangos-Mods/Live-Stats-Dashboard/releases/latest"
 CHECK_S, LOAD_S = 60, 15 * 60       # the EXE is given up after this time
-TAKES_OVER_S = 60                   # the new program ends this dashboard within this time
 
 log = logging.getLogger(__name__)
 
 
 class Updates:
-    def __init__(self, program, arguments=(), changed=lambda: None):
-        """program: the EXE, None if the dashboard runs from its source. arguments: those of this start, also for the new program."""
-        self.program, self.arguments, self.changed = program, arguments, changed
+    def __init__(self, program, arguments=(), changed=lambda: None, failure=None):
+        """program: the EXE, None if the dashboard runs from its source. arguments: those of this start, also for the new program.
+        failure: why an update did not work that had closed the dashboard already, so that this one was started in its place."""
+        self.program, self.arguments, self.changed, self.failure = program, arguments, changed, failure
+        if failure:
+            log.warning("--update: %s", failure)
         self.version = self.step = None                     # step: "new", "loading" or "failed"
         self.lock = threading.Lock()
 
@@ -40,15 +41,14 @@ class Updates:
     def _look(self):
         version = self._run(CHECK_S, 0, "--check")
         if version and re.fullmatch(r"\d+(\.\d+)+", version):
-            self.version, self.step = version, "new"
+            self.version, self.step = version, "failed" if self.failure else "new"
             self.changed()
 
     def _update(self):
         # it has to outlive this process, see dashboard.tame(), and is not meant to run at its low priority
         flags = subprocess.CREATE_BREAKAWAY_FROM_JOB | subprocess.NORMAL_PRIORITY_CLASS
-        if self._run(LOAD_S, flags, "--update", str(os.getpid()), *self.arguments) is not None:
-            time.sleep(TAKES_OVER_S)
-        self.step = "failed"
+        self._run(LOAD_S, flags, "--update", str(os.getpid()), *self.arguments)
+        self.step = "failed"                                # else it would have ended this dashboard
         self.changed()
 
     def _run(self, seconds, flags, *arguments):
