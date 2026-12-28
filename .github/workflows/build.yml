@@ -1,0 +1,40 @@
+# Tests and builds the download from the source in this repository. For a release: Run workflow, with its version.
+name: Build
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version of the release, like 1.2.3
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1             # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0         # v7.1.0
+        with:
+          python-version: 3.12.10                                                   # its files are part of the download
+          architecture: x64
+      - run: 'python -m pip install --require-hashes --only-binary :all: -r tools/requirements.txt'
+      - name: Test
+        working-directory: dashboard
+        run: python -m unittest discover -s tests
+      - name: Build
+        env:
+          VERSION: ${{ inputs.version || '0.0.0' }}
+        run: python tools/build.py $env:VERSION
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9      # v7.0.2
+        with:
+          name: Live-Stats-Dashboard
+          path: dist/Live-Stats-Dashboard.zip
+          if-no-files-found: error
