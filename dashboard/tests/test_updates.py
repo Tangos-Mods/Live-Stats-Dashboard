@@ -1,5 +1,6 @@
-"""Updates: the real launcher with a small stand-in for the dashboard, against releases on a server of this test. Nothing goes to the internet."""
-import ctypes, hashlib, http.server, importlib.util, io, json, os, shutil, subprocess, sys, tempfile, threading, time, unittest, zipfile
+"""Updates: the real launcher with a small stand-in for the dashboard, against releases on a server of this test. Nothing goes to the internet.
+It ends every dashboard that runs on this PC, as every start of the launcher does. So not twice at the same time."""
+import ctypes, hashlib, http.server, importlib.util, io, json, os, shutil, stat, subprocess, sys, tempfile, threading, time, unittest, zipfile
 from ctypes import wintypes
 from pathlib import Path
 from unittest import mock
@@ -13,6 +14,10 @@ import updates
 _spec = importlib.util.spec_from_file_location("build", HOME.parent / "tools/build.py")
 build = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(build)
+
+MARK = "Live-Stats-Dashboard-"              # what the program puts next to itself has names that nobody else uses
+
+OTHERS = "notes.txt", "LICENSE.txt", "app/mine.txt", "update-new/mine.txt", "update-old/mine.txt", "update-new.zip"
 
 # takes the place of pythonw.exe: notes how it was started, and ends, or waits like a dashboard that is shown
 STAND_IN = r"""using System; using System.IO; using System.Linq; using System.Reflection; using System.Threading;
@@ -79,9 +84,10 @@ class UpdateTest(unittest.TestCase):
         cls.releases = {}
         for version in "1.2.1", "1.3.0":
             build.launcher(version, cls.built / f"{version}.exe", cls.base + "/latest")
-            cls.releases[version] = {"Live-Stats-Dashboard/" + name: data for name, data in {
-                "Live-Stats-Dashboard.exe": (cls.built / f"{version}.exe").read_bytes(), "LICENSE.txt": version.encode(), "runtime/pythonw.exe": (cls.built / "pythonw.exe").read_bytes(),
-                "app/dashboard.pyw": b"", "app/version.txt": version.encode(), f"app/web/only {version}.txt": b""}.items()}
+            cls.releases[version] = {"Live-Stats-Dashboard/Live-Stats-Dashboard.exe": (cls.built / f"{version}.exe").read_bytes(),
+                                     **{f"Live-Stats-Dashboard/{MARK}files/{name}": data for name, data in {
+                                         "LICENSE.txt": version.encode(), "runtime/pythonw.exe": (cls.built / "pythonw.exe").read_bytes(),
+                                         "app/dashboard.pyw": b"", "app/version.txt": version.encode(), f"app/web/only {version}.txt": b""}.items()}}
 
     @classmethod
     def tearDownClass(cls):
@@ -95,9 +101,12 @@ class UpdateTest(unittest.TestCase):
         (self.folder / "local").mkdir()
         self.home = self.folder / "desk top" / "My Dashboard"
         self.unpack(self.home, "1.2.1")
+        self.files = self.home / (MARK + "files")
         self.program = self.home / "My Dashboard.exe"                       # people rename it
         (self.home / "Live-Stats-Dashboard.exe").rename(self.program)
-        (self.home / "notes.txt").write_text("not ours")
+        for name in OTHERS:                                                 # some extract the ZIP into a folder that is in use already
+            (self.home / name).parent.mkdir(exist_ok=True)
+            (self.home / name).write_text("not ours")
         self.server.gate, self.server.asked = None, threading.Event()
         patch = mock.patch.dict(os.environ, LOCALAPPDATA=str(self.folder / "local"))
         patch.start()
@@ -147,16 +156,16 @@ class UpdateTest(unittest.TestCase):
         """What the folder holds with this version: nothing else of ours, and what is not ours."""
         files = {name.split("/", 1)[1]: data for name, data in self.releases[version].items()}
         files[self.program.name] = files.pop("Live-Stats-Dashboard.exe")
-        return {**files, "notes.txt": b"not ours"}
+        return {**files, **dict.fromkeys(OTHERS, b"not ours")}
 
     def assertHolds(self, version, seconds=10):
         """The program that was just started tidies up, so it may take a moment."""
         end = time.monotonic() + seconds
-        while (self.content() != self.expected(version) or len(list(self.home.iterdir())) > 5) and time.monotonic() < end:
+        while (self.content() != self.expected(version) or len(list(self.home.iterdir())) > 8) and time.monotonic() < end:
             time.sleep(0.1)
         self.assertEqual({k: len(v) for k, v in self.content().items()}, {k: len(v) for k, v in self.expected(version).items()})
         self.assertEqual(self.content(), self.expected(version))
-        self.assertEqual(len(list(self.home.iterdir())), 5)
+        self.assertEqual(len(list(self.home.iterdir())), 8)
 
     # ---------------------------------------------------------------- starting
 
@@ -191,13 +200,16 @@ class UpdateTest(unittest.TestCase):
         others = [former / "1.2.0-0a1b2c3d", former / "1.1.0-00000000", self.folder / "another copy"]
         for other in others:
             self.unpack(other, "1.2.1")
+            if former in other.parents:
+                for part in "app", "runtime":
+                    (other / (MARK + "files") / part).rename(other / part)
         foreign = self.folder / "foreign/runtime/pythonw.exe"               # some other program with a Python of its own
         foreign.parent.mkdir(parents=True)
         shutil.copy(self.built / "pythonw.exe", foreign)
         history = former.parent / "history.db"
         history.write_text("figures")
-        ours = [self.running(other / "runtime/pythonw.exe") for other in others[::2]]
-        same, stranger = self.running(self.home / "runtime/pythonw.exe"), subprocess.Popen([foreign, "x", "--wait"])
+        ours = [self.running(others[0] / "runtime/pythonw.exe"), self.running(others[2] / (MARK + "files/runtime/pythonw.exe"))]
+        same, stranger = self.running(self.files / "runtime/pythonw.exe"), subprocess.Popen([foreign, "x", "--wait"])
         self.addCleanup(stranger.wait, 10)
         self.addCleanup(stranger.kill)
         self.started()
@@ -211,29 +223,34 @@ class UpdateTest(unittest.TestCase):
 
     def test_leftovers_are_removed(self):
         for name in "update-new", "update-old":
-            (self.home / name / "app").mkdir(parents=True)
-            (self.home / name / "app/x.txt").write_text("x")
+            (self.home / (MARK + name) / "x").mkdir(parents=True)
+            (self.home / (MARK + name) / "x/x.txt").write_text("x")
+            os.chmod(self.home / (MARK + name) / "x", stat.S_IREAD)
+            os.chmod(self.home / (MARK + name) / "x/x.txt", stat.S_IREAD)
             self.assertEqual(self.run_program().returncode, 0)
             self.assertHolds("1.2.1")
-        (self.home / "update-new.zip").write_text("x")
+        (self.home / (MARK + "update-new.zip")).write_text("x")
         self.assertEqual(self.run_program().returncode, 0)
         self.assertHolds("1.2.1")
 
     def test_update_that_was_cut_short(self):
-        """The PC was switched off in the middle of it: the next start brings back the old version."""
-        parts = "app", "LICENSE.txt", "runtime"
-        for gone, came in (0, 0), (1, 0), (1, 1), (2, 1), (3, 2), (3, 3):
+        """The PC was switched off in the middle of it: the next start brings back the old version, if the new one was not complete yet."""
+        fresh, old = self.home / (MARK + "update-new") / "Live-Stats-Dashboard", self.home / (MARK + "update-old")
+        parts = (MARK + "files", self.home / (MARK + "files")), ("Live-Stats-Dashboard.exe", self.program)
+        for gone, came, version in (0, 0, "1.2.1"), (1, 0, "1.2.1"), (1, 1, "1.2.1"), (2, 1, "1.2.1"), (2, 2, "1.3.0"):
             with self.subTest(gone=gone, came=came):
-                shutil.rmtree(self.home / "update-new", ignore_errors=True)
-                self.unpack(self.home / "update-new/Live-Stats-Dashboard", "1.3.0")
-                (self.home / "update-old").mkdir()
-                for i, part in enumerate(parts):
+                self.unpack(fresh, "1.3.0")
+                old.mkdir()
+                for i, (name, place) in enumerate(parts):
                     if i < gone:
-                        (self.home / part).rename(self.home / "update-old" / part)
+                        place.rename(old / name)
                     if i < came:
-                        (self.home / "update-new/Live-Stats-Dashboard" / part).rename(self.home / part)
+                        (fresh / name).rename(place)
+                if not self.program.exists():
+                    shutil.copy(self.built / "1.3.0.exe", self.program)     # the user has extracted the ZIP once more
+                    self.assertEqual(self.run_program().returncode, 0)      # it cannot remove itself, the next start does
                 self.assertEqual(self.run_program().returncode, 0)
-                self.assertHolds("1.2.1")
+                self.assertHolds(version)
 
     # ---------------------------------------------------------------- looking for a release
 
@@ -260,8 +277,10 @@ class UpdateTest(unittest.TestCase):
     # ---------------------------------------------------------------- updating
 
     def test_update(self):
-        old = self.running(self.home / "runtime/pythonw.exe")
-        run = subprocess.run([self.program, "--update", str(old.pid), "--data", "a b"], capture_output=True, text=True, timeout=40, cwd=self.home / "app")
+        old = self.running(self.files / "runtime/pythonw.exe")
+        os.chmod(self.files / "app/web", stat.S_IREAD)                      # some programs for synchronising mark folders like this
+        os.chmod(self.files / "app/version.txt", stat.S_IREAD)
+        run = subprocess.run([self.program, "--update", str(old.pid), "--data", "a b"], capture_output=True, text=True, timeout=40, cwd=self.files / "app")
         self.assertEqual((run.returncode, run.stderr), (0, ""))
         self.assertEqual(old.poll(), 0)
         self.assertEqual(self.started(), [(str(self.program), "1.3.0", ["--data", "a b"])])
@@ -273,7 +292,7 @@ class UpdateTest(unittest.TestCase):
         incomplete = {name: data for name, data in self.releases["1.3.0"].items() if "pythonw" not in name}
         outside = {**self.releases["1.3.0"], "../../outside.txt": b"x"}
         for name, change in (("wrong checksum", {"digest": "sha256:" + "0" * 64}), ("no ZIP", {"data": b"garbage"}), ("incomplete", {"files": incomplete}),
-                             ("other folder", {"files": outside}), ("nothing newer", {"tag": "v1.2.1"}), ("closed", None)):
+                             ("other folder", {"files": outside}), ("closed", None)):
             with self.subTest(name):
                 self.publish(**change or {})
                 old = self.running()
@@ -295,13 +314,64 @@ class UpdateTest(unittest.TestCase):
             with self.subTest(name):
                 self.publish(files=files)
                 old = self.running()
-                with open(self.home / "runtime/pythonw.exe", "rb") if not files else io.BytesIO():      # open() lets nobody rename it
+                with open(self.files / "runtime/pythonw.exe", "rb") if not files else io.BytesIO():      # open() lets nobody rename it
                     run = self.run_program("--update", str(old.pid), "--port", "1")
                 self.assertEqual((run.returncode, old.poll()), (1, 0))
                 self.assertEqual(self.started(), [(str(self.program), "1.2.1", ["--port", "1"])])
                 self.assertTrue(self.after_update and self.failure)
                 self.assertHolds("1.2.1")
                 (self.folder / "local/started.txt").unlink()
+
+    def test_going_back_that_fails_too(self):
+        """The next start does what is left of it."""
+        self.publish(files={**self.releases["1.3.0"], "Live-Stats-Dashboard/Live-Stats-Dashboard.exe": b"no program"})
+        old, version, held = self.running(), self.files / "app/version.txt", threading.Event()
+
+        def hold():                                                         # as a virus scanner that takes its time with the new files
+            while not held.is_set():
+                try:
+                    with open(version, "rb") as file:
+                        if file.read() == b"1.3.0":
+                            held.wait(30)
+                except OSError:
+                    pass
+        thread = threading.Thread(target=hold)
+        thread.start()
+        try:
+            self.assertEqual(self.run_program("--update", str(old.pid)).returncode, 1)
+        finally:
+            held.set()
+            thread.join()
+        self.assertEqual((old.poll(), self.started(0)), (0, []))
+        self.assertEqual(self.run_program().returncode, 0)
+        self.assertHolds("1.2.1")
+
+    def test_leftovers_that_cannot_be_removed(self):
+        """They must never get into the place of the good files."""
+        for name, returned in ("update-old", 1), ("update-new.zip", 1), ("update-new.zip", 0):
+            with self.subTest(name, returned=returned):
+                left = self.home / (MARK + name)
+                if name.endswith(".zip"):
+                    left.write_text("of an update that was ended while it was loading")
+                else:
+                    (left / (MARK + "files")).mkdir(parents=True)
+                    left = left / (MARK + "files") / "x.txt"
+                    left.write_text("old")
+                old = self.running()
+                with open(left, "rb") if returned else io.BytesIO():
+                    run = self.run_program("--update", str(old.pid))
+                self.assertEqual((run.returncode, old.poll()), (returned, None if returned else 0), run.stderr)
+                self.assertEqual(self.run_program().returncode, 0)
+                self.assertHolds("1.2.1" if returned else "1.3.0")
+                (self.folder / "local/started.txt").unlink()
+
+    def test_update_by_hand_while_the_dashboard_runs(self):
+        """The program is the new one then, only the dashboard is still the old one: it is started again."""
+        self.publish("v1.2.1")
+        old = self.running()
+        self.assertEqual(self.run_program("--update", str(old.pid), "--port", "1").returncode, 0)
+        self.assertEqual((old.poll(), self.started()), (0, [(str(self.program), "1.2.1", ["--port", "1"])]))
+        self.assertHolds("1.2.1")
 
     def test_only_one_update_at_a_time(self):
         self.server.gate, old = threading.Event(), self.running()

@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 import gamedata
+import places
 
 LIVE_MOD, NEEDED = "live-stats-dashboard-tango", (1, 2, 0)          # the oldest version that tells this dashboard everything
 PAGE = "https://mod.io/g/anno-117-pax-romana/m/live-stats-dashboard-tango"
@@ -44,10 +45,10 @@ def outdated(versions):
 
 
 def folders(log, game):
-    """The folders of the mods, the one that was loaded last first. Only those on this PC: Windows signs in to other computers
-    by itself, and a mod may have a text in the log that looks like a folder there."""
-    found = [folder.replace("<game dir>", str(game)) for _, folder in reversed(_last_start(log))]
-    return [Path(folder) for folder in found if re.match(r"[A-Za-z]:[\\/]", folder) and ".." not in Path(folder).parts]
+    """The folders of the mods, the one that was loaded last first. Only those on this PC, or where the game and its files are anyway:
+    Windows signs in to other computers by itself, and a mod may have a text in the log that looks like a folder there."""
+    found = [Path(folder.replace("<game dir>", str(game))) for _, folder in reversed(_last_start(log))]
+    return [f for f in found if ".." not in f.parts and (re.match(r"[A-Za-z]:\\", str(f)) or places.GAME_FILES in f.parents or game in f.parents)]
 
 
 def _guid(text):

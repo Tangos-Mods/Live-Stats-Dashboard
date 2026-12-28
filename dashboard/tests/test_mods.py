@@ -193,6 +193,17 @@ class ModsTest(unittest.TestCase):
                 self.assertEqual([f for f in mods.folders(log, Path("D:/Anno")) if f not in (Path("C:/mods/good"), Path("C:/mods/a"))], [])
                 self.assertIn(Path("C:/mods/good"), mods.folders(log, Path("D:/Anno")))
 
+    def test_folders_where_the_game_is_anyway(self):
+        """Documents may be on a server in the user's own network, and so may the game."""
+        log = self.folder / "mod-loader.log"
+        line = '[2026-12-26 23:21:31.8{}] [info] {}\n'.format
+        inside = ["//nas/home/Documents/Anno 117 - Pax Romana/mods/a", r"\\nas\games\Anno\mods\b"]
+        outside = ["//nas/home/other/c", "//nas/home/Documents/Anno 117 - Pax Romana/../../x"]
+        log.write_text(line(1, "Search mods...") + "".join(line(2, f'Load "X" x@1 (from "{f}")') for f in inside + outside), "utf-8")
+        with mock.patch.object(mods.places, "GAME_FILES", Path("//nas/home/Documents/Anno 117 - Pax Romana")):
+            self.assertEqual(mods.folders(log, Path("//nas/games/Anno")), [Path(f) for f in reversed(inside)])
+            self.assertEqual(mods.folders(log, None), [Path(inside[0])])
+
     def test_log_that_was_made_to_be_slow(self):
         log = self.folder / "mod-loader.log"
         log.write_text("] Search mods...\n" + "".join('] Load "' + '" x (from "' * n + "\n" for n in [150] * 200 + [20_000]), "utf-8")

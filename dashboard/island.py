@@ -387,6 +387,7 @@ class GameLog:
             try:
                 good, *numbers = item.split(b":")
                 good, numbers = int(good), [float(n) for n in numbers]
+                numbers[4:] = [min(n, 999_999_999) for n in numbers[4:]]        # stock and capacity: a mod may lift the limit
             except ValueError:
                 continue
             if 0 < good < 1 << 31 and len(numbers) == 6 and all(-1 <= n < 1e9 for n in numbers):     # else no figures of the game

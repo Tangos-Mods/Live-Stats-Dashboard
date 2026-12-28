@@ -43,6 +43,7 @@ SCENARIOS = {
     "oldmod": "the mod in the game is too old for this dashboard",
     "replaced": "after the first answer there is another version of the program",
     "vanished": "after the first answer there is none, during an update",
+    "asleep": "two requests fail, and the PC slept for some minutes between them",
     "error": "the server answers with status 500",
 }
 
@@ -240,13 +241,21 @@ class Handler(SimpleHTTPRequestHandler):
         scenario = query.get("scenario") or parse_qs(urlsplit(self.headers.get("Referer", "")).query).get("scenario", ["live"])[0]
         if not url.path.startswith("/api/"):
             self.server.files.append(self.path)
+            if scenario == "asleep" and url.path == "/app.js":
+                clock = b"{ const now = Date.now; let naps = 0; Date.now = () => now() + 200000 * naps++; }\n"        # every look at the clock is a nap later
+                body = clock + (WEB / "app.js").read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/javascript")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                return self.wfile.write(body)
             return super().do_GET()
         if scenario == "error":
             return self.answer({"error": "mock"}, 500)
         if url.path == "/api/state":
             self.server.asked.append(scenario)
             again = self.server.asked.count(scenario) > 1
-            if scenario == "vanished" and again:
+            if scenario == "vanished" and again or scenario == "asleep" and self.server.asked.count(scenario) in (2, 3):
                 self.close_connection = True
                 return
             answer = state(scenario, query.get("island", "auto"))

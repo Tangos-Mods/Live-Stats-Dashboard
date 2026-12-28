@@ -29,8 +29,11 @@ static class Launcher
     const string Program = "Live-Stats-Dashboard.exe";          // its name in the ZIP; people may rename it
     static readonly string Self = Assembly.GetExecutingAssembly().Location;
     static readonly string Home = Path.GetDirectoryName(Self);
-    // During an update: the download, what was unpacked from it, and what it replaces.
-    static readonly string Zip = Path.Combine(Home, "update-new.zip"), New = Path.Combine(Home, "update-new"), Old = Path.Combine(Home, "update-old");
+    // Some people extract the ZIP into a folder with other things in it. So everything of this program has names that nobody else uses.
+    static readonly string Files = Path.Combine(Home, "Live-Stats-Dashboard-files");
+    // during an update: the download, what was unpacked from it, and what it replaces
+    static readonly string Zip = Path.Combine(Home, "Live-Stats-Dashboard-update-new.zip"), New = Path.Combine(Home, "Live-Stats-Dashboard-update-new");
+    static readonly string Old = Path.Combine(Home, "Live-Stats-Dashboard-update-old");
     static readonly string Fresh = Path.Combine(New, "Live-Stats-Dashboard");
 
     static int Main(string[] arguments)
@@ -55,14 +58,14 @@ static class Launcher
             Alone(() =>
             {
                 Repair();
-                if (!Complete(Home))
+                if (!Complete(Files))
                     throw new Exception(german
                         ? "Entpacke zuerst die ganze ZIP-Datei und starte das Programm dann aus dem entpackten Ordner. Es braucht die Dateien, die dort neben ihm liegen.\n\nFür den Desktop kannst du eine Verknüpfung anlegen."
                         : "Extract the whole ZIP file first, then start the program from the extracted folder. It needs the files next to it.\n\nFor your desktop you can create a shortcut.");
-                Stop(folder => folder != Home);
+                Stop(folder => folder != Files);
                 RemoveFormer();
             });
-            ProcessStartInfo start = new ProcessStartInfo(Python(Home), Line(new[] { Script(Home) }.Concat(arguments)));
+            ProcessStartInfo start = new ProcessStartInfo(Python(Files), Line(new[] { Script(Files) }.Concat(arguments)));
             start.UseShellExecute = false;
             start.WorkingDirectory = Home;
             start.EnvironmentVariables["LIVE_STATS_EXE"] = Self;                    // so that the dashboard can ask for updates
@@ -125,18 +128,19 @@ static class Launcher
         }
     }
 
-    // Other dashboards make way for this one. They run in <folder>\runtime.
+    // Other dashboards make way for this one. They run in <folder>\runtime, see Files.
     static void Stop(Predicate<string> chosen)
     {
         foreach (Process process in Process.GetProcessesByName("pythonw"))
             try
             {
                 string folder = Path.GetDirectoryName(Path.GetDirectoryName(process.MainModule.FileName));
-                if (folder != null && Complete(folder) && chosen(string.Equals(folder, Home, StringComparison.OrdinalIgnoreCase) ? Home : folder)) Stop(process);
+                if (folder != null && Complete(folder) && chosen(string.Equals(folder, Files, StringComparison.OrdinalIgnoreCase) ? Files : folder)) Stop(process);
             }
             catch (Win32Exception) { }                          // of another user, or it is just ending
             catch (InvalidOperationException) { }
             catch (NullReferenceException) { }                  // MainModule while a process starts or ends
+            catch (IOException) { }                             // its path is too long for .NET
     }
 
     static void Stop(Process process)
@@ -196,11 +200,20 @@ static class Launcher
     // and starts again. If that fails, the old version comes back.
     static void Update(Release release, int id, string line)
     {
-        if (release == null) throw new Exception("there is no newer version");
         using (Process dashboard = Process.GetProcessById(id))                      // throws if it was closed
         {
             IntPtr handle = dashboard.Handle;                                       // from now on the number belongs to this process
             Environment.CurrentDirectory = Home;                                    // not in a folder that is to be replaced
+            if (release == null)                                                    // the user has replaced the files already, by hand
+            {
+                Alone(() =>
+                {
+                    Close(dashboard);
+                    Start(line, null);
+                });
+                return;
+            }
+            File.Delete(Zip);                                                       // of an update that was ended; fails if one is running
             // opened once and for nobody else, so what is unpacked is what was checked; while it is open, no start tidies up here
             FileStream file = new FileStream(Zip, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
             try
@@ -213,13 +226,12 @@ static class Launcher
                 }
                 Alone(() =>
                 {
-                    if (dashboard.HasExited)
+                    try { Close(dashboard); }
+                    catch
                     {
                         Clear(New);
-                        throw new Exception("the dashboard was closed");
+                        throw;
                     }
-                    Stop(dashboard);
-                    Stop(folder => folder == Home);
                     try
                     {
                         Swap();
@@ -239,6 +251,13 @@ static class Launcher
         }
     }
 
+    static void Close(Process dashboard)
+    {
+        if (dashboard.HasExited) throw new Exception("the dashboard was closed");
+        Stop(dashboard);
+        Stop(folder => folder == Files);
+    }
+
     static void Unpack(Release release, FileStream file)
     {
         using (WebResponse answer = Get(release.Url)) answer.GetResponseStream().CopyTo(file);
@@ -248,8 +267,9 @@ static class Launcher
                 throw new Exception("the download has a wrong checksum");
         Clear(New);
         Clear(Old);
+        if (Exists(New) || Exists(Old)) throw new Exception("files of an earlier update cannot be removed");      // they would get into the way
         using (ZipArchive archive = new ZipArchive(file, ZipArchiveMode.Read, true)) archive.ExtractToDirectory(New);
-        if (!Complete(Fresh) || !File.Exists(Path.Combine(Fresh, Program))) throw new Exception("the download is incomplete");
+        if (!Complete(Path.Combine(Fresh, Path.GetFileName(Files))) || !File.Exists(Path.Combine(Fresh, Program))) throw new Exception("the download is incomplete");
     }
 
     static void Drop(FileStream file)
@@ -258,29 +278,33 @@ static class Launcher
         Clear(Zip);
     }
 
-    static string Place(string entry)
-    {
-        string name = Path.GetFileName(entry);
-        return name == Program ? Self : Path.Combine(Home, name);
-    }
+    // An update replaces these two. The program comes last: Windows lets a running one be renamed, but not overwritten.
+    static readonly string[] Parts = { Path.GetFileName(Files), Program };
 
-    // The program itself comes last: Windows lets a running one be renamed, but not overwritten.
+    static string Place(string part) { return part == Program ? Self : Files; }
+
     static void Swap()
     {
         Directory.CreateDirectory(Old);
-        foreach (string entry in Directory.GetFileSystemEntries(Fresh).OrderBy(e => Path.GetFileName(e) == Program))
+        foreach (string part in Parts)
         {
-            if (File.Exists(Place(entry)) || Directory.Exists(Place(entry))) Move(Place(entry), Path.Combine(Old, Path.GetFileName(entry)));
-            Move(entry, Place(entry));
+            Move(Place(part), Path.Combine(Old, part));
+            Move(Path.Combine(Fresh, part), Place(part));
         }
     }
 
+    // Swap() backwards. Nothing is deleted before all of it is back, so it can be cut short and done again at the next start.
     static void Restore()
     {
-        foreach (string entry in Directory.GetFileSystemEntries(Old).OrderBy(e => Path.GetFileName(e) != Program))
+        foreach (string part in Parts.Reverse())
         {
-            Clear(Place(entry));
-            Move(entry, Place(entry));
+            if (!Exists(Path.Combine(Old, part))) continue;
+            if (Exists(Place(part)))
+            {
+                Clear(Path.Combine(Fresh, part));
+                Move(Place(part), Path.Combine(Fresh, part));
+            }
+            Move(Path.Combine(Old, part), Place(part));
         }
         Clear(New);
         Clear(Old);
@@ -306,6 +330,8 @@ static class Launcher
         Process.Start(start).Dispose();
     }
 
+    static bool Exists(string path) { return File.Exists(path) || Directory.Exists(path); }
+
     static void Move(string from, string to)
     {
         Retry(() => { if (File.Exists(from)) File.Move(from, to); else Directory.Move(from, to); });
@@ -314,9 +340,19 @@ static class Launcher
     // Removes a file or a folder, or leaves it for the next start.
     static void Clear(string path)
     {
-        try { Retry(() => { if (Directory.Exists(path)) Directory.Delete(path, true); else File.Delete(path); }); }
+        if (!Exists(path)) return;
+        try { Retry(() => { Unlock(path); if (File.Exists(path)) File.Delete(path); else Directory.Delete(path, true); }); }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
+    }
+
+    // Windows does not delete what is marked as read-only, and some programs for synchronising mark folders like this.
+    static void Unlock(string path)
+    {
+        FileAttributes attributes = File.GetAttributes(path);
+        if ((attributes & FileAttributes.ReadOnly) != 0) File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
+        if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == FileAttributes.Directory)
+            foreach (string entry in Directory.GetFileSystemEntries(path)) Unlock(entry);
     }
 
     // A virus scanner, or a program that is just ending, may hold a file for a moment.

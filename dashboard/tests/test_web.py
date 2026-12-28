@@ -146,6 +146,12 @@ class WebTest(unittest.TestCase):
         self.assertLessEqual(self.server.asked.count("vanished"), asked + 2)        # another program may have the port by now
 
     @unittest.skipUnless(BROWSER, "no Chrome or Edge")
+    def test_page_goes_on_after_the_pc_slept(self):
+        """The time without an answer is long then, but not the number of attempts."""
+        self.page("asleep", ms=40_000, expected="ERR_EMPTY_RESPONSE")
+        self.assertGreaterEqual(self.server.asked.count("asleep"), 4)
+
+    @unittest.skipUnless(BROWSER, "no Chrome or Edge")
     def test_figures_change_in_place(self):
         # the page asks again after 15 s; bars get new widths, which the security policy allows only from a script
         text, body = self.page("moving", "#good=2137", ms=17000)

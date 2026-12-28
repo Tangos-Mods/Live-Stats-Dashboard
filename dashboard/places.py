@@ -48,10 +48,10 @@ def is_game(folder):
 
 
 def game_folder(program=None):
-    """Where the game is installed, or None. program: path of the running game, for stores that Ubisoft Connect does not know.
-    It comes second because any program can call itself so."""
-    folders = [*(folder for folder, _ in _installs()), *(Path(program).parents if program else ())]
-    return next((f for f in folders if is_game(f)), None)
+    """Where the game is installed, or None. program: path of the running game. It tells which one is played if there are two, or where
+    it is if Ubisoft Connect does not know it. In that case it comes last because any program can call itself so."""
+    installed, running = [folder for folder, _ in _installs()], Path(program).parents if program else ()
+    return next((f for f in [*(f for f in installed if f in running), *installed, *running] if is_game(f)), None)
 
 
 def game_language(name=None):

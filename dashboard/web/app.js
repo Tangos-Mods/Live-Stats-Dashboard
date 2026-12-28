@@ -8,7 +8,7 @@ const wide = matchMedia('(min-width: 1800px)');
 
 let state = null, stateMark = '', stateAt = 0, stateRun = 0;   // last answer of /api/state and when it came
 let detail = null, detailText = '', detailRun = 0;             // last answer of /api/good; {missing: true} if the island has none
-let events = null, timer = 0, failed = false, goneAt = 0;
+let events = null, timer = 0, failed = false, missed = 0;         // missed: requests without an answer in a row
 let shownAt = 0;                                               // when the page came into view, in ms since it was loaded
 let curveText = '', curveId = 0;                               // the curves change once a minute, the figures every second
 const names = new Map();                                       // good id -> name, for goods the current island does not have
@@ -155,6 +155,7 @@ async function load() {
   try {
     const answer = await get('/api/state?island=' + (hash().island || 'auto'));
     if (run !== stateRun) return;
+    missed = 0;
     if (!$('gone').hidden && answer.text) return location.reload();       // it was restarted, maybe with a newer page
     failed = !answer.text;
     if (answer.text) {
@@ -177,8 +178,7 @@ async function load() {
     timer = setTimeout(load, POLL);
   } catch {
     if (run !== stateRun) return;
-    if ($('gone').hidden) goneAt = Date.now();
-    const over = Date.now() - goneAt >= UPDATE;
+    const over = ++missed * RETRY >= UPDATE;                   // not by the clock: the PC may have slept
     $('closed').textContent = state?.status.update?.step === 'loading' && !over ? L.updating : L.closed;
     $('gone').hidden = false;
     if (!over) return void (timer = setTimeout(load, RETRY));

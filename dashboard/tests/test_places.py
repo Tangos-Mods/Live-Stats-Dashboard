@@ -29,6 +29,10 @@ class Places(unittest.TestCase):
             self.assertEqual(places.game_folder(), store)
             self.assertEqual(places.game_folder(str(steam / "Bin/Win64/Anno117_plus.exe")), store)      # any program can call itself so
             self.assertEqual(places.game_language(), "english")             # not that of the other game
+            demo = self.game("demo")
+        with mock.patch.object(places, "_installs", lambda: iter([(demo, "en-US"), (store, "en-US")])):
+            self.assertEqual(places.game_folder(), demo)
+            self.assertEqual(places.game_folder(str(store / "Bin/Win64/anno117.exe").upper()), store)   # the one that runs
         with mock.patch.object(places, "_installs", lambda: iter(())):
             self.assertEqual(places.game_folder(str(steam / "Bin/Win64/Anno117_plus.exe")), steam)      # another store
             self.assertIsNone(places.game_folder())

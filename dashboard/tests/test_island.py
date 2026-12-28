@@ -438,7 +438,15 @@ class Log(unittest.TestCase):
             f"{2 ** 63} 3245 1000 1 1/1 [A] 2077:1:1:1:1:1:1;", f"8644 {2 ** 63} 1000 1 1/1 [A] 2077:1:1:1:1:1:1;", f"8644 3245 {2 ** 63} 1 1/1 [A] 2077:1:1:1:1:1:1;",
             f"{many} 3245 1000 1 1/1 [A] 2077:1:1:1:1:1:1;", f"8644 3245 1000 1 {many}/{many} [A] 2077:1:1:1:1:1:1;")])
         self.log.poll()
-        self.assertEqual([(m["key"], m["goods"]) for m in got], [(8644, {2119: [1, 1, 1, 1, -1, -1]})])
+        self.assertEqual([(m["key"], m["goods"]) for m in got], [(8644, {2085: [1, 1, 1, 1, 999_999_999, 1], 2119: [1, 1, 1, 1, -1, -1]})])
+
+    def test_storage_without_a_limit(self):
+        """A mod may give a depot the largest number there is. The good is shown all the same."""
+        got, t = [], int(time.time())
+        self.log.on_figures = got.append
+        self.write(t, (t, "[Lua: Console] @live-stats-dashboard/live-stats-dashboard.lua(196): ANNODASH 1 8644 3245 1000 1 1/1 [A] 2137:4:2:4:2:50:2147483647;"))
+        self.log.poll()
+        self.assertEqual(got[0]["goods"], {2137: [4, 2, 4, 2, 50, 999_999_999]})
 
     def test_names_are_no_messages(self):
         """The game cuts long lines, so the end that a message needs may be missing."""

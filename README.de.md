@@ -58,6 +58,6 @@ Zum **Aktualisieren** klickst du auf *Aktualisieren*, sobald das Dashboard eine 
 
 [GPL-3.0](LICENSE), Copyright (c) 2026 Pankraz01 (Tango_CGN). Du darfst das Projekt nutzen, ändern und weitergeben. Wer es weitergibt, ob geändert oder nicht, muss das unter derselben Lizenz tun und den Quellcode zugänglich machen.
 
-Die ZIP enthält außerdem [Python](https://www.python.org) und [Pillow](https://python-pillow.org). Beide sind unverändert, nur ungenutzte Teile fehlen und die Bibliothek ist in Bytecode übersetzt. Ihre Lizenzen liegen im Ordner `runtime`.
+Die ZIP enthält außerdem [Python](https://www.python.org) und [Pillow](https://python-pillow.org). Beide sind unverändert, nur ungenutzte Teile fehlen und die Bibliothek ist in Bytecode übersetzt. Ihre Lizenzen liegen im Ordner `Live-Stats-Dashboard-files\runtime`.
 
 Das ist ein Fanprojekt, nicht von Ubisoft hergestellt, unterstützt oder empfohlen. Anno und die Bilder daraus, auch in den Screenshots, gehören Ubisoft und fallen nicht unter diese Lizenz. Weder dieses Projekt noch der Download enthält Spieldateien.

@@ -80,12 +80,13 @@ def main(version):
     dist = ROOT / "dist"
     folder = dist / "Live-Stats-Dashboard"                      # the names are the same in every release: updates look for them,
     shutil.rmtree(folder, ignore_errors=True)                   # and mod.io links to the ZIP
-    app = folder / "app"
+    files = folder / "Live-Stats-Dashboard-files"
+    app = files / "app"
     shutil.copytree(ROOT / "dashboard", app, ignore=lambda path, names: (
         {"data", "tests", "icons", "fonts", "__pycache__"} & set(names)))        # own figures and files of the game stay here
     (app / "version.txt").write_text(version, "utf-8")          # shown in the title of the window
-    runtime(folder / "runtime")
-    shutil.copy(ROOT / "LICENSE", folder / "LICENSE.txt")
+    runtime(files / "runtime")
+    shutil.copy(ROOT / "LICENSE", files / "LICENSE.txt")
     launcher(version, folder / "Live-Stats-Dashboard.exe", LATEST, f"/win32icon:{app / 'web/app.ico'}")
     archive = dist / "Live-Stats-Dashboard.zip"
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
