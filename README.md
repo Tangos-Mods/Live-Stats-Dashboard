@@ -16,11 +16,13 @@ The goods of your Anno 117 island on your second monitor: production, consumptio
 You need Windows 10 or 11 and two parts:
 
 1. **The mod** sends the figures. Get “Live Stats Dashboard (Tango)” for Anno 117 from [mod.io](https://mod.io/g/anno-117-pax-romana/m/live-stats-dashboard-tango), then restart the game.
-2. **The dashboard** shows them. Download **Live-Stats-Dashboard.exe** from the [releases](../../releases/latest) and start it. It is a single file, there is nothing to extract.
+2. **The dashboard** shows them. Download **Live-Stats-Dashboard.zip** from the [releases](../../releases/latest), extract it (right-click › *Extract All*) and start **Live-Stats-Dashboard.exe** in the extracted folder.
+
+Keep the files in that folder together and put it where it can stay, for example into *Documents*. For your desktop, create a shortcut to the EXE.
 
 Nothing else has to be installed. Windows may warn you at the first start because the program is not signed: *More info* › *Run anyway*. If Smart App Control is switched on in Windows 11, it blocks the program without that choice.
 
-The first start takes about ten seconds because the program unpacks itself and the dashboard reads the names, icons and font from your installed game. The window opens on your second monitor if there is one. With Chrome, Edge or another Chromium browser as the default it is a window of its own, otherwise a tab in your browser.
+The first start takes a few seconds longer because the dashboard reads the names, icons and font from your installed game. The window opens on your second monitor if there is one. With Chrome, Edge or another Chromium browser as the default it is a window of its own, otherwise a tab in your browser.
 
 Start it before the game or while you play. It ends when you close its window or quit the game, and after 30 minutes without the game. After a break it fills the curves from your savegames, which reach back about two hours.
 
@@ -36,16 +38,17 @@ Start it before the game or while you play. It ends when you close its window or
 
 ## Privacy
 
-The dashboard only reads: the logs of the game and of its mod loader, your savegames, the installed game files, the list and the pictures of your installed mods and the island name shown at the top of the game window. It changes none of them, and its page can only be opened on your own PC. At every start it asks GitHub for the version number of the latest release; as with every web page, GitHub sees your IP address. Nothing about you or your game is sent, and nothing is downloaded until you click *Update*. The window is your own browser with a separate profile, and the browser may contact its maker as usual.
+The dashboard only reads: the logs of the game and of its mod loader, your savegames, the installed game files, the list and the pictures of your installed mods and the island name shown at the top of the game window. To find the game it looks through the running programs and open windows. It changes none of them. Its page can only be opened on this PC, by anyone who is signed in to Windows there. At every start it asks GitHub for the version number of the latest release; as with every web page, GitHub sees your IP address. Nothing about you or your game is sent, and nothing is downloaded until you click *Update*. The window is your own browser with a separate profile, and the browser may contact its maker as usual.
 
-History, log, the list of your mods, browser profile and the unpacked program are in `%LOCALAPPDATA%\Live Stats Dashboard`.
+History, log, the list of your mods, names, icons and font from the game, the browser profile and a key by which the dashboard recognises itself are in `%LOCALAPPDATA%\Live Stats Dashboard`.
 
-To **update**, click *Update* when the dashboard says that a new version is available (from version 1.2.0 on). It downloads the new EXE from GitHub, compares its SHA-256 with the one GitHub states, puts it in the place of the old one and starts it. You can also replace the EXE by hand; the new one takes the place of a dashboard that is still running. Your history stays. The mod is updated on mod.io, and the dashboard tells you if yours is too old. To **uninstall**, close the dashboard, delete the EXE and `%LOCALAPPDATA%\Live Stats Dashboard`, and remove the mod.
+To **update**, click *Update* when the dashboard says that a new version is available. It downloads the new ZIP from GitHub, compares its SHA-256 with the one GitHub states, replaces the files in the folder and starts again. If that does not work, the old version comes back. You can also close the dashboard and extract the new ZIP by hand. Your history stays. **Version 1.2.0 and older cannot do this step themselves:** download the ZIP once by hand and delete the old EXE. The mod is updated on mod.io, and the dashboard tells you if yours is too old. To **uninstall**, close the dashboard, delete its folder and `%LOCALAPPDATA%\Live Stats Dashboard`, and remove the mod.
 
 ## Problems
 
 - *Nothing is live:* is the mod active, and was the game restarted after installing it? On the right, level with the island's name, it says where the figures come from.
-- *It does not start:* the reason is in `%LOCALAPPDATA%\Live Stats Dashboard\dashboard.log`. The file contains names of folders and savegames, look through it before you post it.
+- *Your virus scanner complains:* up to version 1.2.0 the program was a single EXE that unpacked itself, and some scanners took that for malware. Use the ZIP of the newest version, and compare its SHA-256 with the one in the release.
+- *It does not start:* did you extract the whole ZIP? Otherwise the reason is in `%LOCALAPPDATA%\Live Stats Dashboard\dashboard.log`. The file contains names of folders and savegames, look through it before you post it.
 
 ## Build it yourself
 
@@ -53,13 +56,13 @@ With Python 3.12 (64 bit, from python.org) and Pillow on Windows:
 
 ```
 python dashboard/dashboard.pyw            # run it
-python tools/build.py 1.2.0               # build the EXE into dist/
+python tools/build.py 1.2.1               # build the ZIP into dist/
 cd dashboard && python -m unittest discover -s tests
 ```
 
 The first part of the Lua file in `mod` is `src/calc.lua` from [QOL Stats](https://github.com/Tangos-Mods/QOL-Stats), and its `src/build.py <assets.xml> --live <this repository>` writes it there, together with the mod's `assets.xml`. The rest is written by hand.
 
-Tests that need the game or recorded savegames are skipped if those are missing. An EXE you build yourself offers the releases of this repository as updates.
+Tests that need the game or recorded savegames are skipped if those are missing. A program you build yourself offers the releases of this repository as updates.
 
 ## See also
 
@@ -69,6 +72,6 @@ Tests that need the game or recorded savegames are skipped if those are missing.
 
 [GPL-3.0](LICENSE), copyright (c) 2026 Pankraz01 (Tango_CGN). You may use, change and share it. Whoever shares it, changed or not, has to do so under the same licence and make the source code available.
 
-The EXE also contains [Python](https://www.python.org) and [Pillow](https://python-pillow.org). Both are unchanged, except that unused parts are left out and the library is compiled to byte code. Their licences are unpacked with them into `%LOCALAPPDATA%\Live Stats Dashboard\program`.
+The ZIP also contains [Python](https://www.python.org) and [Pillow](https://python-pillow.org). Both are unchanged, except that unused parts are left out and the library is compiled to byte code. Their licences are in the folder `runtime`.
 
 This is a fan project, not made, supported or endorsed by Ubisoft. Anno and its pictures, including those in the screenshots, belong to Ubisoft and are not covered by this licence. Neither this repository nor the download contains game files.
