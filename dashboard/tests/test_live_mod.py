@@ -31,6 +31,9 @@ GameSetup = {CurrentGameSetup = {GetDifficultyCategoryValue = function() return 
 '''
 
 
+HEAD = "[Lua: Console] @live-stats-dashboard/live-stats-dashboard.lua(330): "       # the game writes it in front of each line
+
+
 @unittest.skipUnless(DLL.is_file(), "no lua51.dll")
 class LiveMod(unittest.TestCase):
     def setUp(self):
@@ -58,7 +61,7 @@ class LiveMod(unittest.TestCase):
 
     def lines(self, ticks=12):
         self.run_lua(f"out = {{}} for i = 1, {ticks} do mod.Tick() end")
-        return self.run_lua(r'return table.concat(out, "\n")').split("\n")
+        return [HEAD + line for line in self.run_lua(r'return table.concat(out, "\n")').split("\n")]
 
     def heard(self, lines):
         log, news = GameLog("."), []

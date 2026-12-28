@@ -1,5 +1,5 @@
 """Goods and workshops of other mods: what is kept of the live mod's descriptions, and where their pictures come from."""
-import json, tempfile, unittest
+import json, tempfile, time, unittest
 from pathlib import Path
 from unittest import mock
 
@@ -148,6 +148,57 @@ class ModsTest(unittest.TestCase):
         self.settle(known)
         for after in known, self.start():
             self.assertEqual(after.merged(GAME), GAME)
+
+    def test_amounts_no_recipe_has(self):
+        for amount in "nan", "inf", "1e999", "9" * 400, "-1":
+            self.mods.hear("F", ["900301", "45000", "900201:" + amount, "", "0", "x"])
+        for fields in ["900301", "9" * 400, "900201:1", "", "0", "x"], ["900301", "45000", f"{2 ** 63}:1", "", "0", "x"], ["-5", "45000", "", "", "0", "x"], [str(2 ** 63), "45000", "", "", "0", "x"]:
+            self.mods.hear("F", fields)
+        self.assertFalse(self.mods.changed)
+
+    def test_file_with_numbers_no_recipe_has(self):
+        """As version 1.2.0 may have saved it. Everything is told anew then."""
+        (self.folder / "own/mods.json").write_text('{"mods":[],"goods":{},"buildings":{"1":{"name":"x","out":{"2137":Infinity}}}}', "utf-8")
+        self.assertEqual(self.start().merged(GAME), GAME)
+
+    def test_endless_descriptions(self):
+        for i in range(2500):
+            self.mods.hear("G", [str(900000 + i), "", "x"])
+        self.assertEqual(len(self.mods.data["goods"]), 2000)
+        self.mods.hear("G", ["900000", "", "y"])                            # those that are known can still change
+        self.assertEqual(self.mods.data["goods"]["900000"]["name"], "y")
+
+    def test_pictures_that_are_no_longer_needed(self):
+        icons, colours = self.folder / "own/icons", self.folder / "a/data/other"
+        colours.mkdir(parents=True)
+        Image.new("RGBA", (128, 128), "red").save(colours / "pitch.png")
+        for name in "mod-900999.png", "2137.png":
+            (icons / name).write_bytes(b"x")
+        self.mods.hear("G", PITCH)
+        self.settle(places=[self.folder / "a"])
+        self.assertEqual({p.name for p in icons.iterdir()}, {"2137.png", "mod-900201.png"})
+        self.mods.loaded([])
+        self.settle()
+        self.assertEqual({p.name for p in icons.iterdir()}, {"2137.png"})
+
+    def test_folders_only_on_this_pc(self):
+        """A text of a mod may stand in the log as well. A folder on another computer would send it the user's sign-in."""
+        log = self.folder / "mod-loader.log"
+        start, load = "[2026-12-26 23:21:31.811] [info] Search mods...\n", '[2026-12-26 23:21:31.812] [info] Load "{}" {} (from "{}")\n'
+        for name, version, folder in (("A", "a@1", "//203.0.113.5/share"), ("A", "a@1", r"\\203.0.113.5\share"), ("A", "a@1", r"\\?\C:\x"), ("A", "a@1", "mods/x"), ("A", "a@1", "C:/mods/../../x"),
+                                      ('x\n] Load "a" b@1 (from "//203.0.113.5/s")\n', "a@1", "C:/mods/a"), ('x\r] Load "a" b@1 (from "//203.0.113.5/s")\r', "a@1", "C:/mods/a"),
+                                      ("A", '1 (from "//203.0.113.5/s")', "C:/mods/a")):
+            with self.subTest(name=name, version=version, folder=folder):
+                log.write_text(start + load.format("Good", "good@1.0", "C:/mods/good") + load.format(name, version, folder), "utf-8")
+                self.assertEqual([f for f in mods.folders(log, Path("D:/Anno")) if f not in (Path("C:/mods/good"), Path("C:/mods/a"))], [])
+                self.assertIn(Path("C:/mods/good"), mods.folders(log, Path("D:/Anno")))
+
+    def test_log_that_was_made_to_be_slow(self):
+        log = self.folder / "mod-loader.log"
+        log.write_text("] Search mods...\n" + "".join('] Load "' + '" x (from "' * n + "\n" for n in [150] * 200 + [20_000]), "utf-8")
+        start = time.perf_counter()
+        self.assertEqual(mods.folders(log, None), [])
+        self.assertLess(time.perf_counter() - start, 0.5)
 
     def test_folders_of_the_last_start(self):
         log = self.folder / "mod-loader.log"

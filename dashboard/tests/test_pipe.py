@@ -159,6 +159,10 @@ class DecodeByHand(unittest.TestCase):
                 self.assertIsNone(pipe.decode(data))
         self.assertEqual(pipe.decode(b"\x04" + bytes(pipe.MAX_FRAME - 1)), {"type": "other"})
 
+    def test_more_goods_than_there_are(self):
+        self.assertEqual(len(pipe.decode(island(*[entry(good=1000 + i) for i in range(500)]))["goods"]), 500)
+        self.assertIsNone(pipe.decode(island(*[entry(good=1000 + i) for i in range(501)])))
+
     def test_name_with_invalid_utf8(self):
         self.assertEqual(pipe.decode(b"\x01\x02\xff_"), {"type": "start", "name": "\ufffd_"})
 
@@ -196,10 +200,10 @@ class Fuzz(unittest.TestCase):
             self.check(bytes(data[:rnd.randrange(1, len(data) + 1)] if rnd.random() < 0.3 else data))
 
     def test_largest_frame_is_quick(self):
-        count = (pipe.MAX_FRAME - 100) // 56
-        data = island(entry() * count, count=count)
+        size, count = pipe.MAX_FRAME - 100, pipe.MAX_GOODS
         start = time.perf_counter()
-        self.assertEqual(len(pipe.decode(data)["goods"]), 1)
+        self.assertIsNone(pipe.decode(island(entry() * (size // 56), count=size // 56)))
+        self.assertEqual(len(pipe.decode(island(entry(workforce=[(1, 1)] * (size // count // 8 - 8)) * count, count=count))["goods"]), 1)
         self.assertLess(time.perf_counter() - start, 1.0)
 
 

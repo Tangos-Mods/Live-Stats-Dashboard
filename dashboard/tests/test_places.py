@@ -23,15 +23,25 @@ class Places(unittest.TestCase):
     def test_documents_exist(self):
         self.assertTrue(places.documents().is_dir())
 
-    def test_running_program_comes_first(self):
+    def test_installed_game_comes_first(self):
         store, steam = self.game("store"), self.game("steam", "Anno117_plus.exe")
         with mock.patch.object(places, "_installs", lambda: iter([(self.root / "other game", "fr-FR"), (store, "en-US")])):
             self.assertEqual(places.game_folder(), store)
-            self.assertEqual(places.game_folder(str(steam / "Bin/Win64/Anno117_plus.exe")), steam)
+            self.assertEqual(places.game_folder(str(steam / "Bin/Win64/Anno117_plus.exe")), store)      # any program can call itself so
             self.assertEqual(places.game_language(), "english")             # not that of the other game
         with mock.patch.object(places, "_installs", lambda: iter(())):
+            self.assertEqual(places.game_folder(str(steam / "Bin/Win64/Anno117_plus.exe")), steam)      # another store
             self.assertIsNone(places.game_folder())
             self.assertIn(places.game_language(), places.LANGUAGES.values())
+
+    def test_folders_only_on_this_pc(self):
+        """Every user of the PC can add an entry. A folder on another computer would send it the user's sign-in."""
+        entries = [r"\\203.0.113.5\share", "//203.0.113.5/share", r"\\?\C:\x", r"\\.\C:\x", "games/anno", "C:/games/anno", ""]
+        registry = mock.Mock(KEY_READ=1, KEY_WOW64_32KEY=2, QueryInfoKey=lambda key: (len(entries), 0) if key == "all" else (0, 2), EnumKey=lambda key, i: str(i),
+                             EnumValue=lambda key, n: [("InstallDir", entries[int(key)], 1), ("Language", "de-DE", 1)][n])
+        registry.OpenKey.side_effect = lambda key, name, **_: mock.MagicMock(__enter__=lambda _: "all" if key is registry.HKEY_LOCAL_MACHINE else name)
+        with mock.patch.object(places, "winreg", registry):
+            self.assertEqual([str(folder) for folder, _ in places._installs()], [str(Path("C:/games/anno"))])
 
     def test_languages(self):
         for name, language in {"de-DE": "german", "de-AT": "german", "en-GB": "english", "pt-BR": "brazilian", "zh-TW": "traditional_chinese",

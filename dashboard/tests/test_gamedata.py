@@ -132,6 +132,24 @@ class FakeGame(unittest.TestCase):
         self.assertEqual(self.load("english")["goods"]["11"]["name"], "Coal")   # not from the cache
         self.assertEqual((self.root / "data" / "fonts" / "albertusnova-regular.otf").read_bytes(), b"font")
 
+    def test_ids_are_never_paths(self):
+        """They name the files of the icons."""
+        product = "<Product><StorageLevel>Building</StorageLevel></Product>"
+        config = {k: v.encode() for k, v in FAKE.items()}
+        ids = [str(self.root / "planted"), "../planted", "", "1" * 40]
+        config[gamedata.ASSETS] = FAKE[gamedata.ASSETS].replace("</AssetList>", "".join(
+            asset(i, product, "Product").replace(f"g{i}.png", "g10.png") for i in ids) + "</AssetList>").encode()
+        make_rda(self.main / "config.rda", config, 5)
+        self.assertEqual(set(self.load()["goods"]), {"10", "11"})
+        self.assertEqual([p.name for p in self.root.rglob("*.png")], ["10.png"])
+
+    def test_huge_picture(self):
+        """A small file can hold a picture that fills the memory."""
+        file = io.BytesIO()
+        Image.new("1", (5000, 10)).save(file, "PNG")
+        with self.assertRaises(ValueError):
+            gamedata.picture(file)
+
     def test_unreadable_game(self):
         good = self.load()
         (self.main / "zz_patchfiles_302.rda").write_bytes(b"half copied")

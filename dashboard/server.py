@@ -1,4 +1,5 @@
 """The local web server: static files from web/, the JSON answers of the app, and a stream of events. Only for this PC."""
+import hashlib
 import json
 import logging
 import queue
@@ -14,12 +15,17 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from model import RANGES
 
-NAME = "AnnoDashboard"              # in the Server header; a second start recognises the first one by it
+NAME = "AnnoDashboard"
+QUESTION, ANSWER = "X-Dashboard-Question", "X-Dashboard-Answer"      # a second start recognises the first one by it, see proof()
+JSON = "application/json; charset=utf-8"
 PING_S = 15
 LOADS_S = 20                        # a page that was asked for may take so long to open its stream
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".png": "image/png", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".otf": "font/otf", ".ttf": "font/ttf",
          ".woff2": "font/woff2"}
+
+# not in a frame, not as part of another page, and no hold on its window
+APART = (("X-Frame-Options", "DENY"), ("Cross-Origin-Resource-Policy", "same-origin"), ("Cross-Origin-Opener-Policy", "same-origin"))
 
 log = logging.getLogger(__name__)
 
@@ -69,9 +75,9 @@ class Server(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = False     # on Windows it would allow two servers on one port
 
-    def __init__(self, port, web, own=None):
-        """web: the page. own: folder that has icons and fonts, taken from the game."""
-        self.app, self.web, self.own = None, web.resolve(), Path(own or web).resolve()
+    def __init__(self, port, web, own=None, key=b""):
+        """web: the page. own: folder that has icons and fonts, taken from the game. key: known only to this user of the PC."""
+        self.app, self.web, self.own, self.key = None, web.resolve(), Path(own or web).resolve(), key
         super().__init__(("127.0.0.1", port), Handler)
         self.hosts = {f"127.0.0.1:{self.server_port}", f"localhost:{self.server_port}"}
 
@@ -84,6 +90,11 @@ class Server(ThreadingHTTPServer):
         log.debug("connection ended", exc_info=True)
 
 
+def proof(key, question):
+    """Only who knows the key can answer. Another program that has taken the port, maybe one of another user, cannot."""
+    return hashlib.sha256(key + question.encode()).hexdigest()
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version, sys_version = NAME, ""
     protocol_version = "HTTP/1.1"
@@ -92,11 +103,16 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def _foreign(self, api):
+        """Does another web page ask? Its browser says so. A foreign name in Host: it made its own address point to this PC."""
+        host = self.headers.get("Host", "").lower()
+        return (host not in self.server.hosts or self.headers.get("Origin", f"http://{host}") != f"http://{host}"
+                or api and self.headers.get("Sec-Fetch-Site", "none") not in ("same-origin", "none"))
+
     def do_GET(self):
-        # a foreign name in Host: some web page made its own address point to this PC
-        if self.headers.get("Host", "").lower() not in self.server.hosts:
-            return self._json({"error": "host"}, 403)
         url = urlsplit(self.path)
+        if self._foreign(url.path.startswith("/api/")):
+            return self._json({"error": "host"}, 403)
         if url.path == "/":                                 # also a second start, before it opens the page
             self.server.app.events.expect(LOADS_S)
         if not url.path.startswith("/api/"):
@@ -117,17 +133,17 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": "request"}, 400)
         try:
             answer = call[0](*call[1])
+            body = self._text(answer or {"error": "unknown"})
         except Exception:
             log.exception("no answer to %s", self.path)
             return self._json({"error": "internal"}, 500)
-        self._json(answer or {"error": "unknown"}, 200 if answer else 404)
+        self._send(body, JSON, 200 if answer else 404)
 
     def do_POST(self):
         self.close_connection = True                # a body, if there is one, is not read
         if self.path != "/api/update":
             return self._refuse()
-        host = self.headers.get("Host", "").lower()
-        if host not in self.server.hosts or self.headers.get("Origin") != f"http://{host}":        # some other web page
+        if self._foreign(True) or not self.headers.get("Origin"):
             return self._json({"error": "host"}, 403)
         self.server.app.update()
         self._json({"ok": True})
@@ -144,14 +160,25 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", cache)
         self.send_header("X-Content-Type-Options", "nosniff")
+        if question := self.headers.get(QUESTION):
+            self.send_header(ANSWER, proof(self.server.key, question))
         if status == 405:
             self.send_header("Allow", "GET")
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
 
+    def end_headers(self):
+        for name, value in APART:
+            self.send_header(name, value)
+        super().end_headers()
+
+    @staticmethod
+    def _text(data):
+        return json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
+
     def _json(self, data, status=200):
-        self._send(json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode(), "application/json; charset=utf-8", status)
+        self._send(self._text(data), JSON, status)
 
     def _file(self, path):
         path = {"/": "/index.html", "/favicon.ico": "/app.ico"}.get(path, path)

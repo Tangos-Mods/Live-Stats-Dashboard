@@ -32,7 +32,7 @@ import savegame
 import updates
 from history import History
 from model import Model
-from server import NAME, Events, Server
+from server import ANSWER, QUESTION, Events, Server, proof
 
 HOME = Path(__file__).resolve().parent
 WEB = HOME / "web"
@@ -49,6 +49,7 @@ CLOSED_S = 5                        # end this long after the window was closed:
 OPENS_S = 120                       # the browser may take so long to show the page after the start
 BACK_S = 8                          # after an update a page that is still open connects again within this time
 PORT_S = 3                          # an earlier dashboard that is just ending releases its port within this time
+MEMORY = 3 << 30                    # for this process and each of its children; reading a large save takes 0.2 GB
 CHROMIUM = {"chrome.exe", "msedge.exe", "brave.exe", "vivaldi.exe", "opera.exe", "chromium.exe"}
 
 TITLE = "Live Stats Dashboard (Tango)"
@@ -143,7 +144,8 @@ class SaveReader:
         result = self.temp / "save.json"
         try:
             if code != 0:
-                raise RuntimeError((self.temp / "error.txt").read_text("utf-8", "replace")[-600:] or f"exit code {code}")
+                text = (self.temp / "error.txt").read_text("utf-8", "replace").splitlines()[-8:]     # whole lines, see Private
+                raise RuntimeError("\n".join(text) or f"exit code {code}")
             self.on_save(json.loads(result.read_text("utf-8")), self.loaded_at)
             self.done = self.file
             log.info("read %s", self.file.path)
@@ -221,7 +223,7 @@ class App:
         return {"status": {"game": self.life.game, "paused": self.life.game and self.log.paused, "live": self._live(),
                            "live_age": round(time.time() - shown["wall"]) if shown else None,
                            "save_age": round(time.time() - save["saved"]) if save else None,
-                           "play": save["play"]["name"] if save else None,
+                           "play": bool(save),
                            "lang": page_language(self.language), "version": VERSION, "update": self.updates.state(),
                            "old_mod": self.old_mod and {"version": self.old_mod, "page": mods.PAGE}},
                 "current": self.current if any(i["key"] == self.current for i in answer["islands"]) else None, **answer}
@@ -259,7 +261,7 @@ class App:
         self.load_data()
         if not self.args.no_watch:
             self.watcher.start()
-        if self.args.replay or not self.args.no_watch:
+        if self.args.replay or self.args.pipe:
             self.pipe.start()
         while not self.life.over():
             try:
@@ -394,7 +396,19 @@ def browser_command(url, folder):
     return [program, f"--app={url}", f"--user-data-dir={folder / 'browser'}", "--no-first-run", "--no-default-browser-check", *place]
 
 
+def forget_scripts(folder):
+    """A page that had this address before could have left a script in the browser that answers in our place."""
+    scripts, old = folder / "browser/Default/Service Worker", folder / "browser/old"
+    shutil.rmtree(old, ignore_errors=True)
+    try:
+        os.rename(scripts, old)                             # fails if there is none, or if the browser is running
+    except OSError:
+        return
+    shutil.rmtree(old, ignore_errors=True)
+
+
 def open_page(url, folder):
+    forget_scripts(folder)
     try:
         command = browser_command(url, folder)
         if command:
@@ -411,7 +425,7 @@ class Private(logging.Formatter):
     """People post their logs: without the names of the Windows user and of the game account."""
 
     def format(self, record):
-        return re.sub(r"(?i)\b(users|accounts)([\\/]+)[^\\/\"']+", r"\1\2...", super().format(record))
+        return re.sub(r"(?i)\b(users|accounts)([\\/]+)[^\\/\"\r\n]+", r"\1\2...", super().format(record))
 
 
 def page_language(language):
@@ -424,12 +438,20 @@ def complain(german, english, detail):
     ctypes.windll.user32.MessageBoxW(None, f"{text}\n\n{detail}", TITLE, 0x10)
 
 
-def is_running(port):
+def own_key(folder):
+    """Something only this user of the PC can read. With it a second start knows the first one from any other program."""
+    file = folder / "key"
+    if not file.is_file() or file.stat().st_size != 32:
+        file.write_bytes(os.urandom(32))
+    return file.read_bytes()
+
+
+def is_running(port, key):
     """Does this app already answer on the port?"""
-    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    connection, question = http.client.HTTPConnection("127.0.0.1", port, timeout=5), os.urandom(16).hex()
     try:
-        connection.request("GET", "/")
-        return connection.getresponse().getheader("Server", "").startswith(NAME)
+        connection.request("GET", "/", headers={QUESTION: question})
+        return connection.getresponse().getheader(ANSWER) == proof(key, question)
     except (OSError, http.client.HTTPException):
         return False
     finally:
@@ -447,7 +469,8 @@ def tame():
     kernel32.SetPriorityClass(kernel32.GetCurrentProcess(), 0x4000)     # below normal
     limits = ctypes.create_string_buffer(144)                           # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
     # kill on job close: this process holds the only handle. Breakaway is allowed: an update outlives it, see updates.py
-    struct.pack_into("<I", limits, 16, 0x2000 | 0x800)
+    struct.pack_into("<I", limits, 16, 0x2000 | 0x800 | 0x100)
+    struct.pack_into("<Q", limits, 112, MEMORY)                         # per process; a prepared savegame could fill all there is
     job = kernel32.CreateJobObjectW(None, None)
     if not (kernel32.SetInformationJobObject(job, 9, limits, len(limits))
             and kernel32.AssignProcessToJobObject(job, kernel32.GetCurrentProcess())):
@@ -459,7 +482,8 @@ def parse(arguments=None):
     parser.add_argument("--port", type=int, default=PORT)
     parser.add_argument("--data", type=Path, default=places.OWN_FILES, help="folder for history, cache and log")
     parser.add_argument("--no-browser", action="store_true")
-    parser.add_argument("--no-watch", action="store_true", help="ignore the running game: its pipe, log, saves and screen")
+    parser.add_argument("--no-watch", action="store_true", help="ignore the running game: its log, saves and screen")
+    parser.add_argument("--pipe", action="store_true", help="also read the game's statistics pipe, for a game that was started with /pipe")
     parser.add_argument("--save", help="show this savegame instead of the newest one")
     parser.add_argument("--replay", help="recording to use instead of the game's pipe")
     parser.add_argument("--speed", type=float, default=1.0, help="how much faster to replay it")
@@ -471,6 +495,7 @@ def main(arguments=None, running=island.anno_running):
     args.data = args.data.resolve()
     try:
         args.data.mkdir(parents=True, exist_ok=True)
+        key = own_key(args.data)
         handler = logging.handlers.RotatingFileHandler(args.data / "dashboard.log", maxBytes=200_000, backupCount=1, encoding="utf-8")
     except OSError as error:
         if not args.no_browser:
@@ -484,9 +509,9 @@ def main(arguments=None, running=island.anno_running):
         server, end = None, time.monotonic() + PORT_S
         while not server:
             try:
-                server = Server(args.port, WEB, args.data)
+                server = Server(args.port, WEB, args.data, key)
             except OSError:                                 # port taken: by this app?
-                if is_running(args.port):
+                if is_running(args.port, key):
                     if not args.no_browser:
                         open_page(url, args.data)
                     return 0

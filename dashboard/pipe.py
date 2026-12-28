@@ -1,4 +1,5 @@
-"""Live figures from Anno 117's statistics pipe (exists only if the game was started with /pipe).
+"""Live figures from Anno 117's statistics pipe (exists only if the game was started with /pipe). Used only on request, with
+--pipe: the live mod tells more, and any program can offer a pipe with this name.
 
 Read-only: the pipe is opened for reading and nothing is ever written to it.
 Whatever arrives is untrusted: bad frames are dropped, never raised.
@@ -19,6 +20,7 @@ from datetime import datetime
 PIPE_NAME = r"\\.\pipe\anno117"
 VERSIONS = (2, 3)
 MAX_FRAME = 1024 * 1024
+MAX_GOODS = 500                 # the game has about 200
 RETRY_SECONDS = 3.0
 
 log = logging.getLogger("pipe")
@@ -58,7 +60,7 @@ def _island(data):
     name, pos = _text(data, 8)
     t, count = struct.unpack_from("<qi", data, pos)
     pos += 12
-    if t < 0 or not 0 <= count <= (len(data) - pos) // _ENTRY_MIN:
+    if t < 0 or not 0 <= count <= min(MAX_GOODS, (len(data) - pos) // _ENTRY_MIN):
         raise ValueError("time or entry count")
     goods = {}
     for _ in range(count):

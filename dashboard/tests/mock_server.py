@@ -169,7 +169,7 @@ def state(scenario, wanted):
             for g in island["goods"]:
                 g.update(prod=round(g["prod_max"] * random.random(), 2), stock=random.randrange(600))
     return {"status": {"game": scenario != "closed", "paused": scenario == "paused", "live": live, "live_age": 40 if live == "on" and scenario != "stale" else None,
-                       "save_age": None if scenario in ("nosave", "empty") else 187, "play": None if scenario == "empty" else "Livia Drusilla",
+                       "save_age": None if scenario in ("nosave", "empty") else 187, "play": scenario != "empty",
                        "lang": "en" if scenario == "english" else "de", "version": "" if scenario == "off" else "1.2.3",
                        "update": {"version": "1.3.0", "step": STEPS[scenario], "page": updates.PAGE} if scenario in STEPS else None,
                        "old_mod": {"version": "1.0.0", "page": mods.PAGE} if scenario == "oldmod" else None},

@@ -19,6 +19,7 @@ from pathlib import Path
 
 FORMAT = 5                      # raise it when the content of gamedata.json changes, so old caches are rebuilt
 ICON_SIZE = 64
+LIMIT = 1 << 30                 # nothing larger is unpacked; a large savegame has 90 MB
 
 ASSETS = "data/base/config/export/assets.xml"
 TEMPLATES = "data/base/config/export/templates.xml"
@@ -34,15 +35,27 @@ NAME_TAGS = {"FirstHumanCityName", "PredefinedCityName", "NewIslandName"}   # si
 
 # --- .rda archives -------------------------------------------------------------------------------------------------
 
+def unpack(data, limit=None):
+    """zlib.decompress() with a limit: a few kilobytes could fill the whole memory."""
+    stream = zlib.decompressobj()
+    content = stream.decompress(data, limit or LIMIT)
+    if not stream.eof:
+        raise ValueError("cut off, or too large")
+    return content
+
+
 def entries(path):
     """Yields (name, flags, offset, packed size, size, archive path, memory block) for every file in the archive."""
-    size = os.path.getsize(path)
+    size, seen = os.path.getsize(path), set()
     with open(path, "rb") as f:
         head = f.read(792)
         if head[:18] != b"Resource File V2.2":
             raise ValueError(f"not an Anno archive: {path}")
         offset = struct.unpack("<Q", head[784:792])[0]
         while 0 < offset < size:
+            if offset in seen:
+                raise ValueError(f"the archive leads in a circle: {path}")
+            seen.add(offset)
             f.seek(offset)
             flags, count, packed, _, following = struct.unpack("<IIQQQ", f.read(32))
             if count and not flags & (8 | 2):                               # 8 deleted, 2 encrypted
@@ -54,7 +67,7 @@ def entries(path):
                     sizes = struct.unpack("<QQ", f.read(16))
                     block = (offset - packed - extra - sizes[0], sizes)
                 if flags & 1:
-                    table = zlib.decompress(table)
+                    table = unpack(table)
                 step = len(table) // count
                 for i in range(0, count * step, step):
                     name = table[i:i + 520].decode("utf-16le").split("\0")[0]
@@ -69,10 +82,10 @@ def read(entry):
         if block:
             f.seek(block[0])
             data = f.read(block[1][0])
-            return (zlib.decompress(data) if flags & 1 else data)[offset:offset + size]
+            return (unpack(data) if flags & 1 else data)[offset:offset + size]
         f.seek(offset)
         data = f.read(packed)
-        return zlib.decompress(data) if flags & 1 else data
+        return unpack(data) if flags & 1 else data
 
 
 # --- game data -----------------------------------------------------------------------------------------------------
@@ -169,6 +182,8 @@ class _Assets:
 def picture(file):
     from PIL import Image                                                   # only needed here, savegame.py does without
     with Image.open(file, formats=("PNG", "DDS")) as image:                  # no others: for some, Pillow starts another program
+        if max(image.size) > 4096:                                          # only read here, the memory is taken by convert()
+            raise ValueError(f"picture too large: {image.size}")
         return image.convert("RGBA").resize((ICON_SIZE, ICON_SIZE), Image.Resampling.LANCZOS)
 
 
@@ -199,6 +214,8 @@ def _build(archives, data_dir, language):
     if coin := _icon(files, assets.text(MONEY, "Standard", "IconFilename")):
         coin.save(icon_dir / f"{MONEY}.png", optimize=True)         # for what a trade cost
     for guid in assets.values:
+        if not re.fullmatch(r"[0-9]{1,15}", guid or ""):                    # it names the file of the icon
+            continue
         if (assets.has(guid, "Product") and assets.text(guid, "Product", "StorageLevel") == "Building"
                 and assets.text(guid, "Product", "IsAbstract") != "1"):     # abstract: services such as "Markt"
             icon = _icon(files, assets.text(guid, "Standard", "IconFilename"))

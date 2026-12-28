@@ -18,7 +18,7 @@ import tempfile
 import time
 import zlib
 
-from gamedata import entries, read as read_entry
+from gamedata import entries, read as read_entry, unpack
 from mods import Mods
 
 OWN = 41                # OwnerProfile of the player and the co-op partners
@@ -37,6 +37,10 @@ CERES, CERES_STORAGE = 43603, 300           # religion effect on the trading pos
 MYTHIC_KEEPER = 160494                      # specialist that enlarges the depots in his radius: amount unknown
 
 POINT_MS, MINUTE = 10_000, 60_000           # spacing of the points in StorageTrends
+
+# Savegames are passed around, so one may have been made to do harm. A large real one stays far below these limits:
+# 27 levels, 12 snapshots, 223 goods per island, 150 KB of figures.
+DEPTH, SNAPSHOTS, GOODS, RESULT = 200, 500, 1000, 5_000_000
 
 
 # --- file access ------------------------------------------------------------------------------------------------
@@ -62,7 +66,7 @@ def _unpack(path):
         for entry in entries(copy):
             if entry[0] in ('data.a7s', 'gamesetup.a7s'):
                 data = read_entry(entry)
-                parts[entry[0]] = zlib.decompress(data) if data[:1] == b'\x78' else data
+                parts[entry[0]] = unpack(data) if data[:1] == b'\x78' else data
     return parts['data.a7s'], parts['gamesetup.a7s'], saved
 
 
@@ -103,6 +107,8 @@ def walk(data):
             if not path:
                 break
             path.pop()
+        elif size < 0 or len(path) > DEPTH:
+            raise ValueError('damaged')
         elif i < 0x8000:
             path.append(tags.get(i, f'T{i}'))
             yield path, None
@@ -111,12 +117,20 @@ def walk(data):
             pos += (size + 7) // 8 * 8
 
 
+def _id(value):
+    return int.from_bytes(value[:8], 'little', signed=True)
+
+
+# numbers no game has become 0: a single one would spoil the history for good
+
 def _int(value):
-    return int.from_bytes(value, 'little', signed=True)
+    number = _id(value)
+    return number if abs(number) < 1 << 53 else 0
 
 
 def _float(value):
-    return struct.unpack('<f', value)[0]
+    number = struct.unpack('<f', value)[0]
+    return number if abs(number) < 1e9 else 0.0             # not true for NaN either
 
 
 # --- outer part: clock, sessions, statistics --------------------------------------------------------------------
@@ -142,7 +156,7 @@ def _outer(data):
         elif p[1] == 'EconomyStatisticManager' and p[3:4] == ['areaHistory']:
             k = p[4:]
             if k == ['A32768']:
-                snapshots = history[int.from_bytes(v, 'little')] = []
+                snapshots = history[int.from_bytes(v[:4], 'little')] = []
             elif k == ['T1', 'Snapshots', 'T1']:
                 snapshot = {}
                 snapshots.append(snapshot)
@@ -164,6 +178,8 @@ def _snapshots(raw):
     raw = [s for s in raw if 'CreationTime' in s]
     kinds = ('GenerationPerProduct', 'ConsumptionPerProduct', 'AmountPerProduct')
     goods = sorted({g for s in raw for k in kinds for g, n in s.get(k, {}).items() if n})
+    if len(raw) > SNAPSHOTS or len(goods) > GOODS:          # every good is listed in every snapshot
+        raise ValueError('too many snapshots')
     out = []
     for s in sorted(raw, key=lambda s: s['CreationTime']):
         gen, con, stock = (s.get(k, {}) for k in kinds)
@@ -188,7 +204,7 @@ def _session(data):
         if p[1] == 'AreaInfo':
             k = p[3:]
             if p[2] == 'A32768':
-                key = int.from_bytes(v, 'little')
+                key = int.from_bytes(v[:4], 'little')
                 island = {'trends': {}, 'visits': [], 'objects': [], 'effects': set(), 'stock': {}}
             elif not k:
                 continue
@@ -248,6 +264,8 @@ def _stock(raw, small):
     """
     numbers = [int.from_bytes(raw[:4], 'little'), *raw[4:]] if small else struct.unpack(f'<{len(raw) // 4}I', raw)
     half, good, stock = len(numbers) // 2, -1, {}
+    if half > GOODS:
+        raise ValueError('too many goods')
     for step, amount in zip(numbers[:half], numbers[half:]):
         good += step + 1
         stock[good] = amount
@@ -357,8 +375,8 @@ def read(path, gamedata):
         session, blob = sessions.pop(0)
         own, effects = _session(blob)
         for key, raw in own.items():
-            name = raw['CityName'].decode('utf-16le', 'replace') if raw.get('CityName') else \
-                gamedata['texts'].get(str(_int(raw.get('CityNameGuid', b'')))) or f'#{key}'
+            name = raw['CityName'][:200].decode('utf-16le', 'replace') if raw.get('CityName') else \
+                gamedata['texts'].get(str(_id(raw.get('CityNameGuid', b'')))) or f'#{key}'
             capacity, capacity_goods = _capacity(raw)
             stock = dict.fromkeys(raw['trends'], 0)
             for good, amount in raw['stock'].items():       # listed with 0 = storage full: take the newest trend point
@@ -372,7 +390,7 @@ def read(path, gamedata):
                 'deals': _deals(raw['visits']),
                 'history': _snapshots(history.get(key, [])),
                 'factories': _factories(raw['objects'], gamedata['buildings'], fuel_factor, HARVEST_SEASON in effects)})
-    return {'play': {'id': f"{_int(info['GameSeed'])}-{_int(info['CreationTimeStamp'])}",
+    return {'play': {'id': f"{_id(info['GameSeed'])}-{_id(info['CreationTimeStamp'])}",
                      'name': info.get('SavegameProfileDisplayName', b'').decode('utf-16le', 'replace') or pathlib.Path(path).parent.name},
             'file': pathlib.Path(path).name, 'saved': saved, 'clock': clock, 'islands': islands}
 
@@ -395,8 +413,11 @@ def main(source, gamedata_file, target):
     kernel.SetPriorityClass(ctypes.c_void_p(kernel.GetCurrentProcess()), 0x4000)       # below normal: the game goes first
     with open(gamedata_file, encoding='utf-8') as f:
         result = read(source, Mods(pathlib.Path(gamedata_file).parent).merged(json.load(f)))
+    text = json.dumps(result, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+    if len(text) > RESULT:
+        raise ValueError('too many figures')
     with open(target + '.tmp', 'w', encoding='utf-8') as f:
-        json.dump(result, f, ensure_ascii=False, separators=(',', ':'))
+        f.write(text)
     os.replace(target + '.tmp', target)
 
 

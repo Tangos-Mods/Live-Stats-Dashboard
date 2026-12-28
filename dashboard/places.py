@@ -2,6 +2,7 @@
 import ctypes
 import locale
 import os
+import re
 import winreg
 from pathlib import Path
 
@@ -28,14 +29,15 @@ OWN_FILES = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData/Local"
 
 
 def _installs():
-    """(folder, language) of everything Ubisoft Connect has installed."""
+    """(folder, language) of everything Ubisoft Connect has installed. Every user of the PC can add an entry, so only folders on
+    a drive count: Windows signs in to other computers by itself."""
     try:
         with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, INSTALLS, access=winreg.KEY_READ | winreg.KEY_WOW64_32KEY) as key:
             for i in range(winreg.QueryInfoKey(key)[0]):
                 with winreg.OpenKey(key, winreg.EnumKey(key, i)) as entry:
                     values = {name.lower(): value for name, value, _ in map(lambda n: winreg.EnumValue(entry, n),
                                                                             range(winreg.QueryInfoKey(entry)[1]))}
-                if values.get("installdir"):
+                if re.match(r"[A-Za-z]:[\\/]", str(values.get("installdir"))):
                     yield Path(values["installdir"]), str(values.get("language") or "")
     except OSError:                                     # no Ubisoft Connect
         return
@@ -46,8 +48,9 @@ def is_game(folder):
 
 
 def game_folder(program=None):
-    """Where the game is installed, or None. program: path of the running game, which is right for every store."""
-    folders = [*(Path(program).parents if program else ()), *(folder for folder, _ in _installs())]
+    """Where the game is installed, or None. program: path of the running game, for stores that Ubisoft Connect does not know.
+    It comes second because any program can call itself so."""
+    folders = [*(folder for folder, _ in _installs()), *(Path(program).parents if program else ())]
     return next((f for f in folders if is_game(f)), None)
 
 

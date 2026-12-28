@@ -13,6 +13,7 @@ import gamedata
 LIVE_MOD, NEEDED = "live-stats-dashboard-tango", (1, 2, 0)          # the oldest version that tells this dashboard everything
 PAGE = "https://mod.io/g/anno-117-pax-romana/m/live-stats-dashboard-tango"
 RETRY_S = 60                        # until the next attempt if the file could not be saved
+MOST = 2000                         # goods, and as many workshops: more is no mod but an attempt to fill the memory
 
 
 def _last_start(log):
@@ -21,7 +22,13 @@ def _last_start(log):
         text = Path(log).read_text("utf-8", "replace")
     except OSError:
         return []
-    return re.findall(r"\] Load \".*\" (\S+) \(from \"(.+)\"\)$", text[text.rfind("] Search mods..."):], re.M)
+    found = []
+    for line in text[text.rfind("] Search mods..."):].split("\n"):          # ...] Load "<title>" <name@version> (from "<folder>")
+        head, _, folder = line.rpartition(' (from "')
+        start, _, name = head.rpartition('" ')
+        if '] Load "' in start and folder.endswith('")') and name and not re.search(r"\s", name):
+            found.append((name, folder[:-2]))
+    return found
 
 
 def versions(log):
@@ -37,12 +44,23 @@ def outdated(versions):
 
 
 def folders(log, game):
-    """The folders of the mods, the one that was loaded last first."""
-    return [Path(folder.replace("<game dir>", str(game))) for _, folder in reversed(_last_start(log))]
+    """The folders of the mods, the one that was loaded last first. Only those on this PC: Windows signs in to other computers
+    by itself, and a mod may have a text in the log that looks like a folder there."""
+    found = [folder.replace("<game dir>", str(game)) for _, folder in reversed(_last_start(log))]
+    return [Path(folder) for folder in found if re.match(r"[A-Za-z]:[\\/]", folder) and ".." not in Path(folder).parts]
+
+
+def _guid(text):
+    if not 0 < int(text) < 1 << 31:
+        raise ValueError(text)
+    return str(int(text))
 
 
 def _amounts(text):
-    return {str(int(g)): float(n) for g, n in (item.split(":") for item in text.split(",") if item)}
+    amounts = {_guid(g): float(n) for g, n in (item.split(":") for item in text.split(",") if item)}
+    if not all(0 <= n < 1e6 for n in amounts.values()):     # not true for NaN either
+        raise ValueError(text)
+    return amounts
 
 
 class Mods:
@@ -52,7 +70,7 @@ class Mods:
         self.changed = 0                                    # when something new was heard, 0: all of it has been settled
         self.lock = threading.Lock()                        # the log is read by more than one thread
         try:
-            self.data = json.loads(self.file.read_text("utf-8"))
+            self.data = json.loads(self.file.read_text("utf-8"), parse_constant=int)       # int("Infinity") is an error
         except (OSError, ValueError):
             self.data = {"goods": {}, "buildings": {}}
 
@@ -74,9 +92,9 @@ class Mods:
                 guid, cycle, made, used, coal, name = fields
                 part, new = "buildings", {"name": gamedata._clean(name), "cycle_ms": int(cycle), "out": _amounts(made), "in": _amounts(used),
                                           "coal": coal == "1"}
-                if new["cycle_ms"] <= 0:
+                if not 0 < new["cycle_ms"] < 1e9:
                     return
-            guid = str(int(guid))
+            guid = _guid(guid)
         except ValueError:
             return
         with self.lock:
@@ -86,6 +104,8 @@ class Mods:
                 if old:
                     del self.data[part][guid]
                     self.changed = time.monotonic()
+            elif not old and len(self.data[part]) >= MOST:
+                return
             elif not old or any(old[k] != v for k, v in new.items()) or kind == "G" and "icon" not in old:
                 self.data[part][guid], self.changed = new, time.monotonic()
 
@@ -114,7 +134,13 @@ class Mods:
             if image or game:                               # else it is looked for again at the next load
                 good["icon"] = f"mod-{guid}.png" if image else None
         with self.lock:
-            text = json.dumps(self.data, ensure_ascii=False, separators=(",", ":"))
+            text, used = json.dumps(self.data, ensure_ascii=False, separators=(",", ":")), {g.get("icon") for g in self.data["goods"].values()}
+        for file in (self.own / "icons").glob("mod-*.png"):
+            if file.name not in used:                       # of a mod that is gone
+                try:
+                    file.unlink()
+                except OSError:
+                    pass
         part = self.file.with_suffix(".part")
         try:
             part.write_text(text, "utf-8")

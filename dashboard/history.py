@@ -12,6 +12,7 @@ FINE = 8 * 60 * MINUTE              # points older than this are merged (never d
 NEAR = 5 * MINUTE                   # a snapshot is not needed this close to a live point
 BACK = 1 * MINUTE                   # a clock that goes back further than this means: an older save was loaded
 TEMP = ""
+MOST = 1e9                          # no figure of the game comes near it
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS plays (id INTEGER PRIMARY KEY, play TEXT UNIQUE, wall REAL, t INTEGER, merged INTEGER DEFAULT 0);
@@ -27,6 +28,18 @@ CREATE TABLE IF NOT EXISTS saves (play INTEGER, t INTEGER, PRIMARY KEY (play, t)
 """
 
 
+# One such number would spoil a playthrough for good: SQLite keeps NaN as NULL, and the page cannot be told about infinity.
+# prod_max and cons_max are NULL on purpose in what comes from a savegame.
+SPOILED = f"""
+DELETE FROM rates WHERE prod IS NULL OR cons IS NULL OR max(abs(prod), abs(cons), abs(ifnull(prod_max, 0)), abs(ifnull(cons_max, 0))) > {MOST};
+DELETE FROM stock WHERE amount IS NULL OR abs(amount) > {MOST};
+"""
+
+
+def fine(*values):
+    return all(v is not None and abs(v) <= MOST for v in values)        # not true for NaN either
+
+
 class History:
     def __init__(self, path):
         self.lock = threading.RLock()
@@ -34,7 +47,7 @@ class History:
         try:
             self.db.execute("PRAGMA journal_mode=WAL")
             self.db.execute("PRAGMA synchronous=NORMAL")
-            self.db.executescript(SCHEMA)
+            self.db.executescript(SCHEMA + SPOILED)
             self.drop(TEMP)
         except sqlite3.Error:
             self.db.close()
@@ -58,9 +71,9 @@ class History:
         with self.lock, self.db:
             p, key, t = self._id(play), msg["key"], msg["t"] + shift
             self.db.executemany("INSERT OR REPLACE INTO stock VALUES (?,?,?,?,?)",
-                                [(p, key, t - t % MINUTE, int(g), amount) for g, amount in msg.get("stock", {}).items()])
+                                [(p, key, t - t % MINUTE, int(g), amount) for g, amount in msg.get("stock", {}).items() if fine(amount)])
             self.db.executemany("INSERT OR REPLACE INTO rates VALUES (?,?,?,?,?,?,?,?,1,1)",
-                                [(p, key, t, int(g), *v[:4]) for g, v in msg["goods"].items()])
+                                [(p, key, t, int(g), *v[:4]) for g, v in msg["goods"].items() if fine(*v[:4])])
 
     def add_save(self, play, save):
         """What a savegame knows about the last two hours. Overlapping saves add nothing twice."""
@@ -74,13 +87,13 @@ class History:
         key = island["key"]
         old, new = [], []
         for t, goods in island["history"]:
-            old += [(p, key, t - t % MINUTE, int(g), v[2]) for g, v in goods.items()]
+            old += [(p, key, t - t % MINUTE, int(g), v[2]) for g, v in goods.items() if fine(v[2])]
             if not self.db.execute("SELECT 1 FROM rates WHERE play = ? AND island = ? AND t BETWEEN ? AND ? AND live LIMIT 1",
                                    (p, key, t - NEAR, t + NEAR)).fetchone():
                 self.db.executemany("INSERT OR REPLACE INTO rates VALUES (?,?,?,?,?,?,NULL,NULL,1,0)",
-                                    [(p, key, t, int(g), v[0], v[1]) for g, v in goods.items()])
+                                    [(p, key, t, int(g), v[0], v[1]) for g, v in goods.items() if fine(v[0], v[1])])
         for t, goods in [*island["stock_history"], [clock, island["stock"]]]:
-            new += [(p, key, t - t % MINUTE, int(g), amount) for g, amount in goods.items()]
+            new += [(p, key, t - t % MINUTE, int(g), amount) for g, amount in goods.items() if fine(amount)]
         self.db.executemany("INSERT OR IGNORE INTO stock VALUES (?,?,?,?,?)", old)
         self.db.executemany("INSERT OR REPLACE INTO stock VALUES (?,?,?,?,?)", new)
         visits = {}

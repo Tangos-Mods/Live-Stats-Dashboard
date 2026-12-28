@@ -20,6 +20,7 @@ SAVED_VISITS = 120 * MINUTE         # a save lists the trades of the last two ho
 GAP = 15 * MINUTE                   # points closer than this are connected
 SAME = 30_000                       # two clocks that are closer than this agree
 LIMIT = 0.05                        # smaller differences count as balanced
+NODES = 300                         # a production chain is shown up to this size; the largest one of the game has far fewer
 NEARLY_EMPTY = 10                   # tons; carts bring and take a few at a time, so it is never exactly 0
 MONEY = 1010017
 RANGES = {"15m": 15 * MINUTE, "30m": 30 * MINUTE, "1h": 60 * MINUTE, "4h": 240 * MINUTE, "all": None}
@@ -72,6 +73,21 @@ def _round(values, digits=3):
 
 def _sort_name(text):
     return text.casefold().translate(str.maketrans({"ä": "a", "ö": "o", "ü": "u"}))
+
+
+def same_name(sent, name):
+    """Is `sent` this name as the pipe sends it, with "_" for each run of umlauts and the like? Compared piece by piece:
+    a pattern with many gaps could take forever."""
+    first, *rest = re.split("_+", sent)
+    if not rest or sent == name:
+        return sent == name
+    end, last = len(first), rest.pop()
+    for part in rest:
+        start = name.find(part, end + 1)
+        if start < 0:
+            return False
+        end = start + len(part)
+    return name.startswith(first) and name.endswith(last) and len(name) - len(last) > end
 
 
 # ---------------------------------------------------------------- figures: {good: [prod, cons, prod_max, cons_max]}
@@ -275,8 +291,9 @@ class Model:
             for island in self.live.values():
                 island["t"] += shift
             moments = [(wall, clock)]
-            if self.play == TEMP:
-                moments += [(w, t + self.offset) for w, t in self.rounds]
+            if self.play == TEMP:                               # only times that fit this save: a false one would delete the history
+                moments += [(w, t + self.offset) for w, t in self.rounds if clock - max(wall - w, 0) * 1000 * self.max_speed - NEAR
+                            <= t + self.offset <= clock + max(w - wall, 0) * 1000 * self.max_speed + NEAR]
             for moment in sorted(moments):
                 self.history.seen(play, *moment)
             if self.play == TEMP:
@@ -317,8 +334,7 @@ class Model:
                 if self.save and live["t"] <= self.save["clock"]:
                     continue
                 # the pipe sends "_" for umlauts and the like, so its name is only better if the island was renamed
-                known = key in found and re.fullmatch(re.sub("_+", ".+", re.escape(live["name"])), found[key]["name"])
-                if not known:
+                if key not in found or not same_name(live["name"], found[key]["name"]):
                     found[key] = {"key": key, "session": live["session"], "name": live["name"]}
             order = list(self.data["sessions"])
             return sorted(found.values(), key=lambda i: (order.index(str(i["session"])) if str(i["session"]) in order else 99,
@@ -436,6 +452,7 @@ class Model:
                     str(good) in self.data["goods"] or good in self._figures(key)["goods"]):
                 return None
             clock = max(self._figures(key)["t"], self.save["clock"] if self.save else 0)
+            self._nodes = NODES
             return {"good": {k: self._one(key, good)[k] for k in FULL}, "clock": clock, "curve": self._curve(key, good, clock, span),
                     "chain": {"node": self._node(key, good)[0], "used_by": self._used_by(key, good)}}
 
@@ -485,6 +502,7 @@ class Model:
     def _node(self, key, good, path=(), here=True, starved=False):
         """(node, in trouble?) of a good and everything it is made from. Bottleneck: in trouble, but nothing below it is.
         here: False below a good that this island does not make itself, trouble there does not matter."""
+        self._nodes -= 1
         figures, buildings, built = self._one(key, good), self.data["buildings"], self._built(key)
         loop = good in path or len(path) > 9
         makers = [] if loop else self._makers(key, good)
@@ -493,7 +511,7 @@ class Model:
         inputs = dict.fromkeys(int(g) for guid in used for part in ("in", "fuel") for g in buildings[guid][part])
         slow = figures["prod"] < 0.9 * figures["_run"]
         below = [self._node(key, g, (*path, good), here and (bool(present) or not self.save), slow and self._empty(key, g))
-                 for g in inputs]
+                 for g in inputs if self._nodes > 0]
         trouble = here and not loop and (figures["shortage"] or starved)
         return {"good": {k: figures[k] for k in REF}, "building": " / ".join(dict.fromkeys(buildings[g]["name"] for g in used)) or None,
                 "count": sum(built[g] for g in present), "bottleneck": trouble and not any(t for _, t in below),

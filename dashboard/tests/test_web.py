@@ -139,6 +139,11 @@ class WebTest(unittest.TestCase):
             self.server.asked.clear()
             text, _ = self.page("vanished", ms=ms, expected="ERR_EMPTY_RESPONSE", gone=True)
             self.assertIn(shown, text)
+        asked = self.server.asked.count("vanished")
+        self.assertEqual(self.title, "Dashboard beendet")                   # so a new start opens a new window, see page_window()
+        self.server.asked.clear()
+        self.page("vanished", ms=230_000, expected="ERR_EMPTY_RESPONSE", gone=True)
+        self.assertLessEqual(self.server.asked.count("vanished"), asked + 2)        # another program may have the port by now
 
     @unittest.skipUnless(BROWSER, "no Chrome or Edge")
     def test_figures_change_in_place(self):

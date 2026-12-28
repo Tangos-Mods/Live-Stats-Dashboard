@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zlib
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -122,6 +123,97 @@ class MadeUp(unittest.TestCase):
                 os.utime(path, (1000 + i, 1000 + i))
             self.assertEqual([p.name for p in savegame.newest(folder)], ['new.a8s', 'old.a8s'])
             self.assertEqual(savegame.newest(folder + '/missing'), [])
+
+
+def database(rows):
+    """Bytes as in a savegame. rows: a name opens a tag, None closes it, (name, bytes) is a value; a third entry is a false size."""
+    names, body = {}, b''
+    for row in rows:
+        if row is None:
+            body += struct.pack('<ii', 0, 0)
+        elif isinstance(row, str):
+            body += struct.pack('<ii', 0, names.setdefault(row, len(names) + 2))
+        else:
+            name, value, *size = row
+            body += struct.pack('<ii', size[0] if size else len(value), names.setdefault(name, 0x8000 + len(names) + 1)) + value.ljust((len(value) + 7) // 8 * 8, b'\0')
+    tables = []
+    for part in [{n: i for n, i in names.items() if i < 0x8000}, {n: i for n, i in names.items() if i > 0x8000}]:
+        tables.append(struct.pack(f'<i{len(part)}H', len(part), *part.values()) + b''.join(n.encode() + b'\0' for n in part))
+    return body + b''.join(tables) + struct.pack('<iiii', len(body), len(body) + len(tables[0]), 0, 0)
+
+
+class Untrusted(unittest.TestCase):
+    """Savegames are passed around: a prepared one must neither fill the memory or the disk nor spoil the history."""
+
+    def test_reads_what_the_helper_writes(self):
+        self.assertEqual([(list(path), value) for path, value in savegame.walk(database(['A', ('B', b'123'), None]))], [(['A'], None), (['A', 'B'], b'123')])
+
+    def test_size_below_zero(self):
+        with self.assertRaises(ValueError):                         # it would go backwards and hand out the same bytes again and again
+            list(savegame.walk(database(['A', ('B', bytes(8)), ('B', b'', -24), None])))
+
+    def test_endless_nesting(self):
+        with self.assertRaises(ValueError):
+            list(savegame.walk(database(['A'] * 5000)))
+
+    def test_large_file(self):
+        import gamedata
+        self.assertEqual(gamedata.unpack(zlib.compress(b'abc')), b'abc')
+        self.assertEqual(gamedata.unpack(zlib.compress(bytes(1000)), 1000), bytes(1000))
+        for data, error in (zlib.compress(bytes(1001)), ValueError), (zlib.compress(b'abc' * 99)[:-9], ValueError), (b'xyz', zlib.error):
+            with self.assertRaises(error):
+                gamedata.unpack(data, 1000)
+
+    def test_both_layers_are_limited(self):
+        import gamedata
+        from tests.test_gamedata import make_rda
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(gamedata, 'LIMIT', 1000), mock.patch.object(savegame.time, 'sleep'):
+            path = pathlib.Path(folder, 'x.a8s')
+            for flags, content in (0, zlib.compress(bytes(2000))), (1, bytes(2000)), (5, bytes(2000)):
+                with self.subTest(flags=flags):
+                    make_rda(path, {'data.a7s': content, 'gamesetup.a7s': b''}, flags)
+                    with self.assertRaises(ValueError):
+                        savegame._open(path)
+
+    def test_archive_that_leads_back_to_its_start(self):
+        import gamedata
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder, 'x.a8s')
+            path.write_bytes(b'Resource File V2.2'.ljust(784, b'\0') + struct.pack('<QIIQQQ', 792, 0, 0, 0, 0, 792))
+            with self.assertRaises(ValueError):
+                list(gamedata.entries(path))
+
+    def test_too_many_goods(self):
+        self.assertEqual(len(savegame._stock(struct.pack('<2000I', *[1] * 2000), False)), 1000)
+        with self.assertRaises(ValueError):
+            savegame._stock(bytes(80_000), False)
+        with self.assertRaises(ValueError):
+            savegame._stock(bytes(80_000), True)
+
+    def test_too_many_snapshots(self):
+        for snapshots, goods in (2, 1500), (600, 2):
+            with self.assertRaises(ValueError):
+                savegame._snapshots([{'CreationTime': t, 'GenerationPerProduct': {g: 1.0 for g in range(goods)}} for t in range(snapshots)])
+
+    def test_numbers_no_game_has(self):
+        for value in float('nan'), float('inf'), float('-inf'), 3e38:
+            self.assertEqual(savegame._float(struct.pack('<f', value)), 0)
+        self.assertEqual(savegame._float(struct.pack('<f', -2.5)), -2.5)
+        self.assertEqual([savegame._int(b) for b in (number(-7), struct.pack('<q', 1 << 52), struct.pack('<q', 1 << 62), b'\xff' * 5000 + b'\1')], [-7, 1 << 52, 0, -1])
+
+    def test_ids_use_all_their_bits(self):
+        """Those of the texts have 64: with the limit for figures, islands would lose their names."""
+        self.assertEqual([savegame._id(struct.pack('<q', i)) for i in (-6902531618228918375, 5, 1 << 62)], [-6902531618228918375, 5, 1 << 62])
+        self.assertEqual((savegame._id(number(841069267)), savegame._id(b'')), (841069267, 0))
+
+    def test_large_result_is_not_written(self):
+        with tempfile.TemporaryDirectory() as folder:
+            known, target = pathlib.Path(folder, 'gamedata.json'), pathlib.Path(folder, 'out.json')
+            known.write_text('{"goods": {}, "buildings": {}}')
+            for result in {'islands': ['x' * 6_000_000]}, {'islands': [float('nan')]}:
+                with mock.patch.object(savegame, 'read', return_value=result), self.assertRaises(ValueError):
+                    savegame.main('x.a8s', str(known), str(target))
+            self.assertEqual([p.name for p in pathlib.Path(folder).iterdir()], ['gamedata.json'])
 
 
 @unittest.skipUnless(GAMEDATA.exists() and all((COPIES / f'{s}.a8s').exists() for s in SAVES), 'copies of real savegames not there')

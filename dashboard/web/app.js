@@ -9,6 +9,7 @@ const wide = matchMedia('(min-width: 1800px)');
 let state = null, stateMark = '', stateAt = 0, stateRun = 0;   // last answer of /api/state and when it came
 let detail = null, detailText = '', detailRun = 0;             // last answer of /api/good; {missing: true} if the island has none
 let events = null, timer = 0, failed = false, goneAt = 0;
+let shownAt = 0;                                               // when the page came into view, in ms since it was loaded
 let curveText = '', curveId = 0;                               // the curves change once a minute, the figures every second
 const names = new Map();                                       // good id -> name, for goods the current island does not have
 
@@ -166,7 +167,7 @@ async function load() {
       stateMark = mark;
       for (const g of state.island?.goods || []) names.set(g.id, g.name);
       const pinned = hash().island;
-      if (pinned && state.status.play != null && !state.islands.some(i => i.key === pinned)) return go({ island: null });  // other savegame
+      if (pinned && state.status.play && !state.islands.some(i => i.key === pinned)) return go({ island: null });  // other savegame
       if (changed) { renderBar(); renderList(); }
       renderNews();
       loadDetail();
@@ -177,9 +178,12 @@ async function load() {
   } catch {
     if (run !== stateRun) return;
     if ($('gone').hidden) goneAt = Date.now();
-    $('closed').textContent = state?.status.update?.step === 'loading' && Date.now() - goneAt < UPDATE ? L.updating : L.closed;
+    const over = Date.now() - goneAt >= UPDATE;
+    $('closed').textContent = state?.status.update?.step === 'loading' && !over ? L.updating : L.closed;
     $('gone').hidden = false;
-    timer = setTimeout(load, RETRY);
+    if (!over) return void (timer = setTimeout(load, RETRY));
+    events?.close();                                           // by now any other program may have this address
+    document.title = L.closed;                                 // no longer the dashboard's window: the next start opens a new one
   }
 }
 
@@ -241,7 +245,9 @@ function renderBar() {
 function renderNews() {
   const { update: news, old_mod: old } = state.status;
   const link = (page, text) => el('a', { href: page, target: '_blank', rel: 'noreferrer' }, text);
-  const button = text => el('button', { onclick: () => fetch('/api/update', { method: 'POST' }).then(load, load) }, text);
+  // not at once: another page could put this one under a double click that is meant for itself
+  const start = () => { if (performance.now() - shownAt > 1000) fetch('/api/update', { method: 'POST' }).then(load, load); };
+  const button = text => el('button', { onclick: start }, text);
   const row = (symbol, ...parts) => el('div', { class: 'hint' }, sym(symbol), ...parts);
   update($('news'),
     news?.step === 'new' && row('info', L.newer(news.version), button(L.update), link(news.page, L.whatsNew)),
@@ -536,6 +542,7 @@ addEventListener('hashchange', () => {
   shownGood = good;
 });
 addEventListener('keydown', e => { if (e.key === 'Escape' && hash().good) go({ good: null }); });
+addEventListener('visibilitychange', () => { shownAt = performance.now(); });
 let resized = 0;
 addEventListener('resize', () => {
   cancelAnimationFrame(resized);

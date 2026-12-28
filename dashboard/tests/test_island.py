@@ -212,6 +212,17 @@ class RealOcr(unittest.TestCase):
         self.assertEqual(waited, 0)
 
 
+class Program(unittest.TestCase):
+    def test_powershell_is_that_of_windows(self):
+        """A bare name would be searched for in PATH, where other folders may come first."""
+        ocr = Ocr()
+        with mock.patch.object(island.subprocess, "Popen", side_effect=OSError("stop")) as popen, self.assertLogs("island", "WARNING"):
+            ocr.read(Image.new("L", (398, 28)))
+        program = Path(popen.call_args[0][0][0])
+        self.assertTrue(program.is_absolute() and program.is_file(), program)
+        self.assertEqual(program.name, "powershell.exe")
+
+
 class FakeOcr:
     """Pictures are one-colour strips; `texts` says what is "written" on each colour."""
 
@@ -347,7 +358,8 @@ class Log(unittest.TestCase):
         path = self.folder / time.strftime("Anno117_LOGFILE_PC_%Y-%m-%d-%H-%M-%S.log", time.localtime(start))
         with open(path, "ab") as file:
             for t, text in lines:
-                file.write(f"[{time.strftime('%H:%M:%S', time.gmtime(t))}.123][4212      ][SESSIO][   NOTICE] rdgs::{text}{end}".encode())
+                head = "[SCRIPT][    DEBUG] " if text.startswith("[Lua") else "[SESSIO][   NOTICE] rdgs::"
+                file.write(f"[{time.strftime('%H:%M:%S', time.gmtime(t))}.123][4212      ]{head}{text}{end}".encode())
         os.utime(path, (t, t))
         self.log.now = lambda: t
         return path
@@ -403,7 +415,7 @@ class Log(unittest.TestCase):
         got, t = [], int(time.time())
         self.log.on_load, self.log.on_news = lambda: got.append("load"), lambda kind, fields: got.append(kind)
         head = "[Lua: Console] @live-stats-dashboard/live-stats-dashboard.lua(196): ANNODASH "
-        self.write(t, (t - 60, "rdgs::CMetaGameLoader::LoadCorporationFromBuffers: Load Corporation [Autosave 1]"), (t, head + "G 2137|data/x.png|Brot|"))
+        self.write(t, (t - 60, "CMetaGameLoader::LoadCorporationFromBuffers: Load Corporation [Autosave 1]"), (t, head + "G 2137|data/x.png|Brot|"))
         self.log.poll()
         self.assertEqual(got, ["load", "G"])
 
@@ -415,15 +427,41 @@ class Log(unittest.TestCase):
         self.log.poll()                                                     # an hour old, but still true
         self.assertEqual(got, [("G", "2137", "data/x.png", "Brot"), ("G", "900201", "", "Pech [1]"), ("F", "5472", "60000", "2129:1", "2079:1", "1", "Schmiede")])
 
+    def test_numbers_no_game_has(self):
+        """They would stay in the history and spoil it for good."""
+        got, t = [], int(time.time())
+        self.log.on_figures = got.append
+        head = "[Lua: Console] @live-stats-dashboard/live-stats-dashboard.lua(196): ANNODASH 1 "
+        many = "9" * 5000
+        self.write(t, *[(t, f"{head}{line}") for line in (
+            f"8644 3245 1000 1 1/1 [A] 2077:{'9' * 400}:1:1:1:1:1;2085:1:1:1:1:{'9' * 300}:1;2137:1:1:-2:1:1:1;{2 ** 63}:1:1:1:1:1:1;-5:1:1:1:1:1:1;0:1:1:1:1:1:1;{many}:1:1:1:1:1:1;2119:1:1:1:1:-1:-1;",
+            f"{2 ** 63} 3245 1000 1 1/1 [A] 2077:1:1:1:1:1:1;", f"8644 {2 ** 63} 1000 1 1/1 [A] 2077:1:1:1:1:1:1;", f"8644 3245 {2 ** 63} 1 1/1 [A] 2077:1:1:1:1:1:1;",
+            f"{many} 3245 1000 1 1/1 [A] 2077:1:1:1:1:1:1;", f"8644 3245 1000 1 {many}/{many} [A] 2077:1:1:1:1:1:1;")])
+        self.log.poll()
+        self.assertEqual([(m["key"], m["goods"]) for m in got], [(8644, {2119: [1, 1, 1, 1, -1, -1]})])
+
+    def test_names_are_no_messages(self):
+        """The game cuts long lines, so the end that a message needs may be missing."""
+        got, t = [], int(time.time())
+        self.log.on_news, self.log.on_figures = lambda kind, fields: got.append(kind), got.append
+        head = "[Lua: Console] @live-stats-dashboard/live-stats-dashboard.lua(196): ANNODASH 1 8644 3245 1000 1 1/1 ["
+        self.write(t, *[(t, head + name + "x" * 900) for name in (
+            "ANNODASH F 5555|60000|2137:1||0|x|", "ANNODASH 1 8644 3245 1000 1 1/1 [A] 2077:1:1:1:1:1:1;", "Load Corporation [Foo]", "Resumed session 5", "Change GameSpeed: PauseFull",
+            "rdgs::CMetaGameLoader::LoadCorporationFromBuffers: Load Corporation [Foo]", "OnUnloadFinished")],
+            (t, "[Lua: Console] @other/mod.lua(1): rdgs::CGameSessionManager::OnResumeSession: Resumed session 7"),
+            (t, "CChat::Message: ANNODASH F 5555|60000|2137:1||0|x|"))
+        self.log.poll()
+        self.assertEqual((got, self.log.loaded, self.log.session, self.log.speed), ([], None, None, None))
+
     def test_midnight_and_long_gaps(self):
         t = 1797981600 // 86400 * 86400 + 23 * 3600  # 23:00 UTC
         lines = [(t + 3600 * h, "Something: else") for h in range(30)]
-        self.write(t, *lines, (t + 30 * 3600, "CMetaGameLoader: Load Corporation [Lang]"))
+        self.write(t, *lines, (t + 30 * 3600, "CMetaGameLoader::LoadCorporationFromBuffers: Load Corporation [Lang]"))
         self.log.poll()
         self.assertEqual(self.log.loaded, ("Lang", t + 30 * 3600))
         # first line a moment before the time in the file name, on the other side of midnight
         t = t + 3600 + 5 * 86400
-        self.write(t, (t - 1, "CMetaGameLoader: Load Corporation [Rand]"))
+        self.write(t, (t - 1, "CMetaGameLoader::LoadCorporationFromBuffers: Load Corporation [Rand]"))
         self.log.poll()
         self.assertEqual(self.log.loaded, ("Rand", t - 1))
 
@@ -436,7 +474,7 @@ class Log(unittest.TestCase):
                 self.write(t, (t + 1, "Something: else")).stat()
                 self.log.poll()
                 late = t + int(hours * 3600)
-                self.write(t, (late, "CMetaGameLoader: Load Corporation [Morgen]"), (late + 1, "ANNODASH 1 8644 3245 1000 1 1/1 [A] 2077:1:1:1:1:1:1;"))
+                self.write(t, (late, "CMetaGameLoader::LoadCorporationFromBuffers: Load Corporation [Morgen]"), (late + 1, "[Lua: Console] @live-stats-dashboard/live-stats-dashboard.lua(196): ANNODASH 1 8644 3245 1000 1 1/1 [A] 2077:1:1:1:1:1:1;"))
                 self.log.poll()
                 self.assertEqual((self.log.loaded, len(got)), (("Morgen", late), 1))
                 again = GameLog(self.folder)                                    # the dashboard is started again

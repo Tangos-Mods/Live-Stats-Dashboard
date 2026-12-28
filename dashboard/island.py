@@ -46,7 +46,7 @@ _SIGNATURES = {
             "GetDIBits": (ctypes.c_int, w.HDC, w.HBITMAP, w.UINT, w.UINT, w.LPVOID, w.LPVOID, w.UINT)},
     kernel32: {"OpenProcess": (w.HANDLE, w.DWORD, w.BOOL, w.DWORD), "CloseHandle": (w.BOOL, w.HANDLE),
                "QueryFullProcessImageNameW": (w.BOOL, w.HANDLE, w.DWORD, w.LPWSTR, w.LPDWORD),
-               "CreateToolhelp32Snapshot": (w.HANDLE, w.DWORD, w.DWORD),
+               "CreateToolhelp32Snapshot": (w.HANDLE, w.DWORD, w.DWORD), "GetSystemDirectoryW": (w.UINT, w.LPWSTR, w.UINT),
                "Process32FirstW": (w.BOOL, w.HANDLE, w.LPVOID), "Process32NextW": (w.BOOL, w.HANDLE, w.LPVOID)},
 }
 for _lib, _functions in _SIGNATURES.items():
@@ -171,8 +171,10 @@ class Ocr:
 
     def _start(self):
         flags = subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS
+        system = ctypes.create_unicode_buffer(260)
+        kernel32.GetSystemDirectoryW(system, len(system))   # the bare name would be searched for in other folders as well
         self.process = subprocess.Popen(
-            ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+            [system.value + r"\WindowsPowerShell\v1.0\powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
              "-File", str(Path(__file__).with_name("ocr.ps1"))],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=flags)
         self._answer()  # "ready"
@@ -286,13 +288,16 @@ def match(text, islands):
 class GameLog:
     """Follows the newest log file of the game. Call poll() now and then, then read the fields."""
 
-    LINE = re.compile(rb"^\[(\d\d):(\d\d):(\d\d)")
-    EVENT = re.compile(rb"(OnUnloadFinished)|OnResumeSession: Resumed session (\d+)"
-                       rb"|RequestGameSpeed: Change GameSpeed: (\w+)|Load Corporation \[(.*)\]")
+    # [time][thread][topic][level] text. The other patterns are only looked for at the start of the text: names of islands and
+    # savegames stand in the log as well, and may look like a message.
+    LINE = re.compile(rb"\[(\d\d):(\d\d):(\d\d)[^\]]*\](?:(?:\[[^\]]*\]){3} )?")
+    EVENT = re.compile(rb"rdgs::\w+::(?:(OnUnloadFinished):|OnResumeSession: Resumed session (\d{1,15})$"
+                       rb"|RequestGameSpeed: Change GameSpeed: (\w+)|LoadCorporationFromBuffers: Load Corporation \[(.*)\])")
+    MOD = rb"\[Lua: Console\] @[\w./-]+\(\d+\): ANNODASH "
     # version, island, session, game time, in view?, part/parts, name, good:prod:cons:prod_max:cons_max:stock:capacity;...
-    FIGURES = re.compile(rb"ANNODASH 1 (\d+) (\d+) (\d+) ([01]) (\d+)/(\d+) \[(.*?)\] ([\d.:;-]*)$")
+    FIGURES = re.compile(MOD + rb"1 (\d{1,15}) (\d{1,15}) (\d{1,15}) ([01]) (\d{1,3})/(\d{1,3}) \[(.*?)\] ([\d.:;-]*)$")
     # goods: id|icon|name|...   kinds of factories: id|cycle in ms|out|in|burns coal?|name|...
-    NEWS = re.compile(rb"ANNODASH ([GF]) (.*)$")
+    NEWS = re.compile(MOD + rb"([GF]) (.*)$")
     RESCAN_S = 5
     now = staticmethod(time.time)
 
@@ -356,11 +361,12 @@ class GameLog:
         for line in data.splitlines():
             if m := self.LINE.match(line):
                 self._clock(*map(int, m.groups()))
-                if m := self.FIGURES.search(line):
+                text = m.end()
+                if m := self.FIGURES.match(line, text):
                     self._figures(*m.groups())
-                elif m := self.NEWS.search(line):
+                elif m := self.NEWS.match(line, text):
                     self._news(m[1].decode(), m[2].decode("utf-8", "replace").split("|"))
-                elif m := self.EVENT.search(line):
+                elif m := self.EVENT.match(line, text):
                     self._event(*m.groups())
         if first and data:
             self._fit(written)
@@ -380,12 +386,14 @@ class GameLog:
         for item in b"".join(self._parts).split(b";"):
             try:
                 good, *numbers = item.split(b":")
-                values[int(good)] = [float(n) for n in numbers]
+                good, numbers = int(good), [float(n) for n in numbers]
             except ValueError:
                 continue
+            if 0 < good < 1 << 31 and len(numbers) == 6 and all(-1 <= n < 1e9 for n in numbers):     # else no figures of the game
+                values[good] = numbers
         self.on_figures({"type": "live", "key": int(key), "session": int(session), "t": int(t), "current": current == b"1",
                          "name": name.decode("utf-8", "replace").replace("\ufffd", "_"),
-                         "goods": {g: v for g, v in values.items() if len(v) == 6}})
+                         "goods": values})
 
     def _news(self, kind, fields):
         size = 3 if kind == "G" else 6

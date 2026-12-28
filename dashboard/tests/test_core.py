@@ -4,6 +4,7 @@ Everything here is invented and works without the game. Nothing opens a browser 
 """
 import ctypes
 import http.client
+import http.server
 import importlib.machinery
 import importlib.util
 import json
@@ -399,6 +400,15 @@ class Clock(Base):
         self.model.on_save(saved(3 * HOUR + 5 * M, 1310), loaded_at=9000)
         self.assertEqual((self.model.save["play"]["name"], self.figures(BREAD)["prod"], len(self.times())), ("Pompeia", 5, 3))
 
+    def test_false_time_of_the_pipe_deletes_nothing(self):
+        """Any program can offer a pipe with the game's name. Only a save may say that an older one was loaded."""
+        self.model.on_save(saved(3 * HOUR, 1000))
+        self.rounds(3 * HOUR + M, 1060, 10)
+        for i, t in enumerate((0, 900 * HOUR)):
+            self.model.on_pipe(message(B, t, {BREAD: (1, 1)}), 2260 + 600 * i)
+            self.model.on_save(saved(3 * HOUR + (25 + 10 * i) * M, 2500 + 600 * i))
+            self.assertEqual((len(self.times()), self.history.clock("1-1")[1]), (10, 3 * HOUR + (25 + 10 * i) * M))
+
     def test_play_changed_without_notice(self):
         self.model.on_save(saved(HOUR, 1000))
         self.rounds(HOUR + M, 1060, 3)
@@ -489,6 +499,34 @@ class Store(Base):
         self.assertEqual([(r[0] // M, r[7]) for r in self.history.rates("p", A, 0)], [(50, 0), (65, 1), (71, 0)])
         self.assertEqual([t // M for t, _ in self.history.series("p", A, BREAD)["stock"]], [50, 60, 70, 71])
 
+    def test_numbers_no_game_has(self):
+        """SQLite turns NaN into NULL, and the page cannot be told about infinity: one such number would spoil a playthrough for good."""
+        bad = float("nan"), float("inf"), -float("inf"), 1e300, None
+        for i, value in enumerate(bad):
+            goods = {BREAD: [1, 2, 3, 4], WHEAT: [value, 1, 1, 1], FLOUR: [1, value, 1, 1], COAL: [1, 1, value, 1], WOOD: [1, 1, 1, value]}
+            self.history.add_island("1-1", {"key": A, "t": i * M, "goods": goods, "stock": {BREAD: value, OIL: 5}})
+            island = saved_island(B, history=[(i * HOUR, {BREAD: [1, 2, 3], WHEAT: [value, 1, 1], FLOUR: [1, value, 1], COAL: [1, 1, value]})], stock_history=[(M, {WOOD: value})])
+            self.history.add_save("1-1", {"clock": 9 * HOUR, "islands": [island]})
+        self.assertEqual({g for t, g, *_ in self.history.rates("1-1", A, 0)}, {BREAD})
+        self.assertEqual({g for t, g, *_ in self.history.rates("1-1", B, 0)}, {BREAD, COAL})
+        self.assertEqual(self.count("stock", where="amount IS NULL OR abs(amount) > 1e9"), 0)
+        self.assertEqual(self.count("stock", where=f"good IN ({OIL}, {BREAD})"), 5 + 5)
+
+    def test_history_that_is_already_spoiled(self):
+        self.model.on_save(saved(HOUR, 1000, saved_island(history=[(HOUR - M, {BREAD: [2, 1, 5]})])))
+        for good, *values in (WHEAT, None, 1, 1, 1), (FLOUR, 1, None, 1, 1), (COAL, float("inf"), 1, 1, 1), (WOOD, 1, 1, 1, float("inf")), (OIL, 1, 1, 1e300, 1):
+            self.history.db.execute("INSERT INTO rates VALUES (2,?,?,?,?,?,?,?,1,1)", (A, HOUR - M, good, *values))
+            self.history.db.execute("INSERT INTO stock VALUES (2,?,?,?,?)", (A, HOUR - M, good, values[0] if good != OIL else 1e300))
+        self.history.db.commit()
+        self.assertEqual((self.count("rates"), self.count("stock")), (6, 6))
+        self.history.close()
+        self.history = History(self.folder / "history.db")
+        self.model = Model(self.history, DATA)
+        self.model.on_save(saved(HOUR, 1000, saved_island(history=[(HOUR - M, {BREAD: [2, 1, 5]})])))
+        self.assertEqual([g["id"] for g in self.listed()], [BREAD])
+        json.dumps(self.model.state(A), allow_nan=False)
+        self.assertEqual((self.count("rates"), self.count("stock", where="good IN (2069, 2085, 2149)")), (1, 0))
+
     def test_damaged_file(self):
         path = self.folder / "bad.db"
         path.write_bytes(b"no database at all" * 100)
@@ -574,6 +612,16 @@ class Chain(Base):
         self.assertEqual((coal["good"]["name"], coal["inputs"], coal["building"]), ("Kohle", [], None))
         self.assertEqual(self.bottlenecks(node), ["Öl"])
 
+    def test_endless_chain(self):
+        """A mod can add goods that are all made from each other. The number of ways through them has no limit."""
+        goods = range(1, 8)
+        self.model.set_data({**DATA, "goods": {str(g): {"name": f"g{g}"} for g in goods}, "buildings": {
+            str(g): {"name": f"b{g}", "cycle_ms": 1000, "out": {str(g): 1}, "in": {str(i): 1 for i in goods if i != g}, "fuel": {}} for g in goods}})
+        count = lambda node: 1 + sum(map(count, node["inputs"]))
+        self.model.on_save(saved(HOUR, 1000))
+        self.assertLessEqual(count(self.model.good(A, 1, "1h")["chain"]["node"]), 400)
+        self.assertGreater(count(self.model.good(A, 1, "1h")["chain"]["node"]), 100)           # and every answer has as much
+
     def test_two_kinds_of_makers(self):
         node = self.chain(COAL, buildings={4: 2, 6: 1})["node"]
         self.assertEqual((node["building"], node["count"], [i["good"]["name"] for i in node["inputs"]]), ("Köhler / Kohlemine", 3, ["Holz", "Öl"]))
@@ -606,6 +654,18 @@ class Islands(Base):
         self.assertEqual(self.model.islands()[0]["name"], "Älteste Stadt")          # the pipe cannot send umlauts
         self.model.on_pipe(message(A, HOUR + 3 * M, {BREAD: (1, 1)}, "Neustadt"), 1180)
         self.assertIn("Neustadt", [i["name"] for i in self.model.islands()])        # renamed since the save
+
+    def test_names_with_many_gaps(self):
+        same = model_module.same_name
+        for sent, name in ("Silvanium", "Silvanium"), ("_lteste Stadt", "Älteste Stadt"), ("_gypten", "Aegypten"), ("Z_ldh_ven", "Zöldhäven"), ("D_", "Dü"), ("_", "Ü"), ("a_b", "a_b"), ("a_b_b", "a1b2b3b"):
+            self.assertTrue(same(sent, name), sent)
+        for sent, name in ("Silvanium", "Silvanium2"), ("_lteste Stadt", "lteste Stadt"), ("a_b", "ab"), ("a_a", "aa"), ("a_a", "a"), ("x_y_z", "x1z2y3"), ("_", ""), ("a_b_b", "a1b"):
+            self.assertFalse(same(sent, name), sent)
+        self.model.on_save(saved(HOUR, 1000, saved_island(name="a" * 90)))
+        self.model.on_pipe(message(A, HOUR + M, {BREAD: (1, 1)}, "_a" * 5 + "_c"), 1060)
+        start = time.perf_counter()
+        self.assertEqual(self.model.islands()[0]["name"], "_a" * 5 + "_c")
+        self.assertLess(time.perf_counter() - start, 0.2)
 
     def test_new_and_lost(self):
         self.model.on_save(saved(HOUR, 1000))
@@ -700,6 +760,30 @@ class Web(unittest.TestCase):
         with socket.create_connection(("127.0.0.1", self.port), 5) as raw:          # no Host at all
             raw.sendall(b"GET /api/state HTTP/1.0\r\n\r\n")
             self.assertIn(b" 403 ", raw.recv(100))
+
+    def test_other_web_pages_get_nothing(self):
+        """Their browser says where a request comes from. Nor can they put the page into a frame, or hold on to its window."""
+        here = f"127.0.0.1:{self.port}"
+        for path in "/", "/api/state", "/api/events":
+            for headers in {"Origin": "https://evil.example"}, {"Origin": "null"}, {"Origin": "https://evil.example", "Upgrade": "websocket", "Connection": "Upgrade"}:
+                self.assertEqual(self.ask(path, **headers)[0].status, 403, (path, headers))
+        for path in "/api/state", "/api/events", "/api/good?island=1&good=2":
+            for site in "cross-site", "same-site":
+                self.assertEqual(self.ask(path, **{"Sec-Fetch-Site": site})[0].status, 403, (path, site))
+        for headers in {"Origin": f"http://{here}"}, {"Sec-Fetch-Site": "same-origin"}, {"Sec-Fetch-Site": "none"}:
+            self.assertEqual(self.ask("/api/state", **headers)[0].status, 200, headers)
+        self.assertEqual(self.ask("/", **{"Sec-Fetch-Site": "cross-site"})[0].status, 200)      # a link to the page is fine
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        connection.request("GET", "/api/events")
+        for answer in self.ask("/")[0], self.ask("/icons/1.png")[0], self.ask("/api/state")[0], self.ask("/missing")[0], connection.getresponse():
+            self.assertEqual([answer.getheader(h) for h in ("X-Frame-Options", "Cross-Origin-Resource-Policy", "Cross-Origin-Opener-Policy")],
+                             ["DENY", "same-origin", "same-origin"])
+        connection.close()
+
+    def test_answer_that_is_no_json(self):
+        self.app.state = lambda wanted: {"x": float("inf")}
+        with self.assertLogs("server", "ERROR"):
+            self.assertEqual(self.ask("/api/state")[0].status, 500)
 
     def test_only_get(self):
         for method in ("POST", "PUT", "DELETE", "PATCH", "OPTIONS", "HEAD", "TRACE"):
@@ -870,6 +954,17 @@ class Saves(unittest.TestCase):
         self.reader.step(dashboard.look([path]))
         self.assertIsNotNone(self.reader.process)
 
+    def test_error_text_is_cut_at_whole_lines(self):
+        """Half a path would no longer be recognised as one, and the name of the user would stay in the log."""
+        lines = [f'  File "C:\\Users\\Jane Doe\\x\\{i}.py", line {i}' for i in range(40)]
+        for length in range(60):
+            (self.reader.temp / "error.txt").write_text("\n".join([*lines, "E" * length]) + "\n", "utf-8")
+            self.reader.process, self.reader.file = mock.Mock(**{"poll.return_value": 1}), dashboard.File("x.a8s", 0, 0)
+            with self.assertLogs("dashboard", "WARNING") as logs:
+                self.reader._finish()
+            self.assertNotRegex(dashboard.Private("%(message)s").format(logs.records[0]), "Jane|Doe")
+            self.assertIn("39.py", logs.output[0])
+
     def test_hanging_reader_is_stopped(self):
         path = self.file("Autosave 1.a8s", "slow")
         self.reader.step(dashboard.look([path]))
@@ -971,10 +1066,11 @@ class GameData(unittest.TestCase):
 class Log(unittest.TestCase):
     def test_no_private_names(self):
         text = (r"read C:\Users\Jane Doe\Documents\Anno 117 - Pax Romana\accounts\12ab-34\Match 1\Autosave 1.a8s, 'C:\\Users\\Jane Doe\\x', "
-                r"C:\Users\Jane Doe/Documents/Anno 117 - Pax Romana/accounts\12ab-34\a.a8s")
+                r"C:\Users\Jane Doe/Documents/Anno 117 - Pax Romana/accounts\12ab-34\a.a8s, C:\Users\Jane O'Doe\x, C:\Users\Jane" "\nnext line")
         line = dashboard.Private("%(message)s").format(dashboard.logging.LogRecord("", 20, "", 0, text, (), None))
         self.assertNotRegex(line, "Jane|Doe|12ab")
         self.assertIn("Autosave 1.a8s", line)
+        self.assertIn("next line", line)
 
 
 START = """
@@ -1041,11 +1137,11 @@ class WholeApp(unittest.TestCase):
     def test_ends_with_the_game(self):
         first = self.start(seconds=6)
         state = self.state()
-        self.assertEqual(state, {"status": {"game": True, "paused": False, "live": "off", "live_age": None, "save_age": None, "play": None,
+        self.assertEqual(state, {"status": {"game": True, "paused": False, "live": "off", "live_age": None, "save_age": None, "play": False,
                                             "lang": state["status"]["lang"], "version": "", "update": None, "old_mod": None},
                                  "current": None, "islands": [], "island": None})
-        self.assertEqual(self.start(data="second").wait(20), 0)             # a second start only opens the page of the first
-        self.assertFalse((self.folder / "second" / "history.db").exists())
+        self.assertEqual(self.start().wait(20), 0)                          # a second start only opens the page of the first
+        self.assertEqual((self.folder / "data" / "dashboard.log").read_text("utf-8").count("started on port"), 1)
         self.assertIsNone(first.poll())
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
         connection.request("GET", "/api/events")
@@ -1060,6 +1156,56 @@ class WholeApp(unittest.TestCase):
             other.bind(("127.0.0.1", self.port))                            # does not even listen
             self.assertEqual(self.start().wait(20), dashboard.TOLD)
         self.assertIn("cannot start", (self.folder / "data" / "dashboard.log").read_text("utf-8"))
+
+    def test_program_that_poses_as_the_dashboard(self):
+        """Another user of this PC may have taken the port before. His page must not be opened as if it was ours."""
+        class Fake(http.server.BaseHTTPRequestHandler):
+            server_version = "AnnoDashboard"
+            def do_GET(self):
+                self.send_response(200)
+                for name, value in self.headers.items():                    # whatever is asked comes back
+                    self.send_header(name, value)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+            log_message = lambda *_: None
+        fake = http.server.HTTPServer(("127.0.0.1", self.port), Fake)
+        threading.Thread(target=fake.serve_forever, daemon=True).start()
+        self.assertEqual(self.start().wait(20), dashboard.TOLD)
+        fake.shutdown()
+        fake.server_close()
+
+    def test_memory_has_a_limit(self):
+        """A prepared savegame must not slow down the whole PC."""
+        child = "import sys; n = int(sys.argv[1]) << 20; print(len(bytearray(n)) == n)"
+        code = f"""
+import importlib.machinery, importlib.util, subprocess, sys
+sys.path.insert(0, {str(HOME)!r})
+loader = importlib.machinery.SourceFileLoader("dashboard", {str(HOME / "dashboard.pyw")!r})
+d = importlib.util.module_from_spec(importlib.util.spec_from_loader("dashboard", loader)); loader.exec_module(d)
+d.tame()
+for size in "2000", "3100":
+    print(subprocess.run([sys.executable, "-c", {child!r}, size], capture_output=True, text=True).stdout.strip() or "refused")
+"""
+        run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, creationflags=subprocess.CREATE_NO_WINDOW)
+        self.assertEqual((run.stdout.split(), run.stderr), (["True", "refused"], ""))
+
+    def test_scripts_of_foreign_pages_are_removed(self):
+        """A page that was there under the same address before can leave a script that answers in our place."""
+        workers = self.folder / "browser/Default/Service Worker"
+        (workers / "Database").mkdir(parents=True)
+        (self.folder / "browser/Default/Preferences").write_text("{}")
+        with mock.patch.object(dashboard, "browser_command", return_value=["x"]), mock.patch.object(dashboard.subprocess, "Popen") as popen:
+            popen.side_effect = lambda *_: self.assertFalse(workers.exists())
+            dashboard.open_page("http://127.0.0.1:1/", self.folder)
+        popen.assert_called_once()
+        self.assertTrue((self.folder / "browser/Default/Preferences").exists())
+
+    def test_pipe_only_on_request(self):
+        for arguments, wanted in ([], False), (["--pipe"], True), (["--replay", "x"], True), (["--no-watch"], False):
+            app = mock.Mock(args=dashboard.parse(arguments))
+            app.life.over.return_value, app.life.why = True, "end"
+            dashboard.App.run(app)
+            self.assertEqual(app.pipe.start.called, wanted, arguments)
 
     def test_children_end_with_the_app(self):
         save = self.folder / "Autosave 1.a8s"
