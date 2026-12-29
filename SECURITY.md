@@ -6,7 +6,7 @@
 
 Nobody certifies a program as safe, not even GitHub. But you can check that your file is the original, where it comes from and what is in it:
 
-- **It is the original.** Only the files on the [releases page](https://github.com/Tangos-Mods/Live-Stats-Dashboard/releases) are. Every release states the SHA-256 of the download. GitHub also signs each release, and its files cannot be exchanged afterwards. The [GitHub CLI](https://cli.github.com) checks your file against that signature:
+- **It is the original.** Only the files on the [releases page](https://github.com/Tangos-Mods/Live-Stats-Dashboard/releases) are. Every release states the SHA-256 of the download. GitHub also signs each release, and its files cannot be exchanged afterwards. The [GitHub CLI](https://cli.github.com) checks your file against that signature (with your version instead of v1.2.1). It needs a GitHub account, comparing the SHA-256 does not:
 
   ```
   gh release verify-asset v1.2.1 Live-Stats-Dashboard.zip -R Tangos-Mods/Live-Stats-Dashboard
@@ -20,16 +20,16 @@ Nobody certifies a program as safe, not even GitHub. But you can check that your
 
   Version 1.2.1 was still built on our PC. This check does not work for it.
 
-- **You can look inside.** The ZIP holds all files openly, and the program itself is readable text in `Live-Stats-Dashboard-files\app`.
+- **You can look inside.** The ZIP holds all files openly. The dashboard is readable text in `Live-Stats-Dashboard-files\app`. The small EXE that starts and updates it is compiled from [launcher.cs](https://github.com/Tangos-Mods/Live-Stats-Dashboard/blob/main/tools/launcher.cs). The rest is Python and Pillow.
 
 ## What the program does and does not do
 
 - It needs no administrator rights and no installation, and does not start with Windows.
-- It only reads from your game and savegames and changes neither.
-- It sends nothing about you or your game. At every start it asks GitHub for the version number of the latest release, and it downloads an update only after you click *Update*.
+- It reads your game and savegames but changes neither. The mod for the game only writes its figures into the game's log.
+- It sends nothing about you or your game. At every start it asks GitHub for the version number of the latest release; as with every web page, GitHub sees your IP address. It downloads an update only after you click *Update*. Its window is your own browser, which may contact its maker as usual.
 - Its page can only be opened on your own PC.
 
-The details are under [Privacy](https://github.com/Tangos-Mods/Live-Stats-Dashboard#privacy).
+What else it reads and stores is under [Privacy](https://github.com/Tangos-Mods/Live-Stats-Dashboard#privacy).
 
 ## Your virus scanner complains
 
@@ -49,7 +49,7 @@ Please do not open a public issue for it. Use [Report a vulnerability](https://g
 
 Niemand bescheinigt einem Programm, dass es sicher ist, auch GitHub nicht. Du kannst aber prüfen, ob deine Datei das Original ist, woher sie kommt und was darin steckt:
 
-- **Sie ist das Original.** Das sind nur die Dateien auf der [Release-Seite](https://github.com/Tangos-Mods/Live-Stats-Dashboard/releases). In jedem Release steht die SHA-256-Prüfsumme des Downloads. Außerdem signiert GitHub jedes Release, und die Dateien darin lassen sich danach nicht mehr austauschen. Mit der [GitHub CLI](https://cli.github.com) prüfst du deine Datei gegen diese Signatur:
+- **Sie ist das Original.** Das sind nur die Dateien auf der [Release-Seite](https://github.com/Tangos-Mods/Live-Stats-Dashboard/releases). In jedem Release steht die SHA-256-Prüfsumme des Downloads. Außerdem signiert GitHub jedes Release, und die Dateien darin lassen sich danach nicht mehr austauschen. Mit der [GitHub CLI](https://cli.github.com) prüfst du deine Datei gegen diese Signatur (mit deiner Version statt v1.2.1). Dafür brauchst du ein GitHub-Konto, für den Vergleich der SHA-256 nicht:
 
   ```
   gh release verify-asset v1.2.1 Live-Stats-Dashboard.zip -R Tangos-Mods/Live-Stats-Dashboard
@@ -63,16 +63,16 @@ Niemand bescheinigt einem Programm, dass es sicher ist, auch GitHub nicht. Du ka
 
   Version 1.2.1 ist noch auf unserem PC gebaut. Für sie geht diese Prüfung nicht.
 
-- **Du kannst hineinsehen.** In der ZIP liegen alle Dateien offen, und das Programm selbst ist lesbarer Text in `Live-Stats-Dashboard-files\app`.
+- **Du kannst hineinsehen.** In der ZIP liegen alle Dateien offen. Das Dashboard ist lesbarer Text in `Live-Stats-Dashboard-files\app`. Die kleine EXE, die es startet und aktualisiert, ist aus [launcher.cs](https://github.com/Tangos-Mods/Live-Stats-Dashboard/blob/main/tools/launcher.cs) kompiliert. Der Rest ist Python und Pillow.
 
 ## Was das Programm tut und was nicht
 
 - Es braucht keine Administratorrechte und keine Installation und startet nicht mit Windows.
-- Es liest dein Spiel und deine Spielstände nur und ändert beide nicht.
-- Es sendet nichts über dich oder dein Spiel. Bei jedem Start fragt es GitHub nach der Versionsnummer des neuesten Releases, und ein Update lädt es erst, wenn du auf *Aktualisieren* klickst.
+- Es liest dein Spiel und deine Spielstände, ändert aber beide nicht. Die Mod im Spiel schreibt nur ihre Zahlen ins Log des Spiels.
+- Es sendet nichts über dich oder dein Spiel. Bei jedem Start fragt es GitHub nach der Versionsnummer des neuesten Releases; wie bei jeder Webseite sieht GitHub dabei deine IP-Adresse. Ein Update lädt es erst, wenn du auf *Aktualisieren* klickst. Sein Fenster ist dein eigener Browser, der wie sonst auch seinen Hersteller kontaktieren kann.
 - Seine Seite lässt sich nur auf deinem eigenen PC öffnen.
 
-Die Einzelheiten stehen unter [Datenschutz](https://github.com/Tangos-Mods/Live-Stats-Dashboard/blob/main/README.de.md#datenschutz).
+Was es sonst noch liest und speichert, steht unter [Datenschutz](https://github.com/Tangos-Mods/Live-Stats-Dashboard/blob/main/README.de.md#datenschutz).
 
 ## Dein Virenscanner schlägt an
 
