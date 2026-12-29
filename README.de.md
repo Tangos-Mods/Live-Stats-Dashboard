@@ -47,7 +47,7 @@ Zum **Aktualisieren** klickst du auf *Aktualisieren*, sobald das Dashboard eine 
 ## Wenn etwas nicht klappt
 
 - *Nichts ist live:* Ist die Mod aktiv, und wurde das Spiel nach der Installation neu gestartet? Rechts auf Höhe des Inselnamens steht, woher die Zahlen kommen.
-- *Dein Virenscanner meldet sich:* Bis Version 1.2.0 war das Programm eine einzelne EXE, die sich selbst entpackt hat, und manche Scanner hielten das für Schadsoftware. Nimm die ZIP der neuesten Version und vergleiche ihre SHA-256 mit der im Release.
+- *Dein Virenscanner meldet sich:* Bis Version 1.2.0 war das Programm eine einzelne EXE, die sich selbst entpackt hat, und manche Scanner hielten das für Schadsoftware. Nimm die ZIP der neuesten Version. Wie du prüfst, ob sie das Original ist, steht unter [Sicherheit](SECURITY.md#sicherheit).
 - *Es startet nicht:* Hast du die ganze ZIP entpackt? Sonst steht der Grund in `%LOCALAPPDATA%\Live Stats Dashboard\dashboard.log`. Darin stehen auch Namen von Ordnern und Spielständen, schau die Datei also durch, bevor du sie irgendwo hochlädst.
 
 ## Siehe auch

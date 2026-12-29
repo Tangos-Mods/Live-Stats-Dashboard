@@ -47,7 +47,7 @@ To **update**, click *Update* when the dashboard says that a new version is avai
 ## Problems
 
 - *Nothing is live:* is the mod active, and was the game restarted after installing it? On the right, level with the island's name, it says where the figures come from.
-- *Your virus scanner complains:* up to version 1.2.0 the program was a single EXE that unpacked itself, and some scanners took that for malware. Use the ZIP of the newest version, and compare its SHA-256 with the one in the release.
+- *Your virus scanner complains:* up to version 1.2.0 the program was a single EXE that unpacked itself, and some scanners took that for malware. Use the ZIP of the newest version. [Security](SECURITY.md) says how to check that it is the original.
 - *It does not start:* did you extract the whole ZIP? Otherwise the reason is in `%LOCALAPPDATA%\Live Stats Dashboard\dashboard.log`. The file contains names of folders and savegames, look through it before you post it.
 
 ## Build it yourself
