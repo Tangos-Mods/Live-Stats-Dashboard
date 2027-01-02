@@ -66,8 +66,10 @@ class ModsTest(unittest.TestCase):
                              ("F", ["3174", "0", "2137:1", "2119:1", "1", "Bäckerei"])):       # a planned building has no cycle time
             self.mods.hear(kind, fields)
         self.assertFalse(self.mods.changed)
-        (self.folder / "own/mods.json").write_text("{", "utf-8")
-        self.assertEqual(self.start().merged(GAME), GAME)
+        for text in "{", "{}", "[]", '{"goods":{}}', '{"goods":[],"buildings":{}}':
+            with self.subTest(text=text):
+                (self.folder / "own/mods.json").write_text(text, "utf-8")
+                self.assertEqual(self.start().merged(GAME), GAME)
 
     def test_pictures(self):
         first, second, game = self.folder / "mods/a", self.folder / "mods/b", self.folder / "game"
@@ -138,17 +140,22 @@ class ModsTest(unittest.TestCase):
         (self.folder / "own/icons/mod-900203.png").write_bytes(b"existing")
 
         known = self.start()
+        self.assertFalse(known.changed)                                    # the game may still be loading its mods: the log tells only some of them
         known.loaded(["a@1"])
+        known.hear("G", PITCH)
         self.assertTrue(known.changed)
         known.settle([], None)                                             # the game is not known yet
-        self.assertGreater(known.changed, mods.time.monotonic() + 30)
+        self.assertFalse(known.changed)                                    # looked for again at the next load, not every minute
         known = self.start()
-        self.assertTrue(known.changed)
+        known.loaded(["a@1"])
+        known.hear("G", PITCH)
         self.settle(known, mods.folders(log, game))
         self.assertEqual(known.merged(GAME)["goods"]["900201"]["icon"], "mod-900201.png")
         self.assertIsNone(known.merged(GAME)["goods"]["900202"]["icon"])
         self.assertEqual((self.folder / "own/icons/mod-900203.png").read_bytes(), b"existing")
-        self.assertFalse(self.start().changed)
+        known = self.start()
+        known.hear("G", ["900202", "data/other/missing.png", "Teer"])
+        self.assertFalse(known.changed)                                    # only once
 
     def test_file_in_use(self):
         self.mods.hear("G", PITCH)
