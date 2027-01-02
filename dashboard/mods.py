@@ -78,14 +78,13 @@ class Mods:
         self.lock = threading.Lock()                        # the log is read by more than one thread
         try:
             self.data = json.loads(self.file.read_text("utf-8"), parse_constant=int)       # int("Infinity") is an error
-        except (OSError, ValueError):
+            goods, _ = self.data["goods"].values(), self.data["buildings"].values()
+            if self.data.get("icon_search") != ICON_SEARCH:
+                for good in goods:                          # looked for again at the next load: until then the game may still be
+                    if good.get("icon") is None:            # loading its mods, and the log tells only some of their folders
+                        good.pop("icon", None)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):                  # damaged
             self.data = {"goods": {}, "buildings": {}}
-        if self.data.get("icon_search") != ICON_SEARCH:
-            for good in self.data["goods"].values():
-                if good.get("icon") is None:
-                    good.pop("icon", None)
-                    self.changed = time.monotonic()
-        self.retry_old_icons = bool(self.changed)
 
     def loaded(self, versions):
         """A savegame has been loaded. With other mods than last time everything is told anew, as some of it may be gone."""
@@ -149,9 +148,6 @@ class Mods:
         with self.lock:
             if game:
                 self.data["icon_search"] = ICON_SEARCH
-                self.retry_old_icons = False
-            elif self.retry_old_icons and not self.changed and any("icon" not in g for g in self.data["goods"].values()):
-                self.changed = time.monotonic() + RETRY_S
             text, used = json.dumps(self.data, ensure_ascii=False, separators=(",", ":")), {g.get("icon") for g in self.data["goods"].values()}
         for file in (self.own / "icons").glob("mod-*.png"):
             if file.name not in used:                       # of a mod that is gone
