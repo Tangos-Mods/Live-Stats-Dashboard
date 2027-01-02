@@ -15,6 +15,7 @@ LIVE_MOD, NEEDED = "live-stats-dashboard-tango", (1, 2, 0)          # the oldest
 PAGE = "https://mod.io/g/anno-117-pax-romana/m/live-stats-dashboard-tango"
 RETRY_S = 60                        # until the next attempt if the file could not be saved
 MOST = 2000                         # goods, and as many workshops: more is no mod but an attempt to fill the memory
+ICON_SEARCH = 1                     # invalidate missing icons saved before relative mod paths were understood
 
 
 def _last_start(log):
@@ -47,7 +48,12 @@ def outdated(versions):
 def folders(log, game):
     """The folders of the mods, the one that was loaded last first. Only those on this PC, or where the game and its files are anyway:
     Windows signs in to other computers by itself, and a mod may have a text in the log that looks like a folder there."""
-    found = [Path(folder.replace("<game dir>", str(game))) for _, folder in reversed(_last_start(log))]
+    found = []
+    for _, folder in reversed(_last_start(log)):
+        path = Path(folder.replace("<game dir>", str(game)))
+        if game and not path.drive and path.parts[:1] == ("mods",) and ".." not in path.parts:
+            path = game / path
+        found.append(path)
     return [f for f in found if ".." not in f.parts and (re.match(r"[A-Za-z]:\\", str(f)) or places.GAME_FILES in f.parents or game in f.parents)]
 
 
@@ -74,6 +80,12 @@ class Mods:
             self.data = json.loads(self.file.read_text("utf-8"), parse_constant=int)       # int("Infinity") is an error
         except (OSError, ValueError):
             self.data = {"goods": {}, "buildings": {}}
+        if self.data.get("icon_search") != ICON_SEARCH:
+            for good in self.data["goods"].values():
+                if good.get("icon") is None:
+                    good.pop("icon", None)
+                    self.changed = time.monotonic()
+        self.retry_old_icons = bool(self.changed)
 
     def loaded(self, versions):
         """A savegame has been loaded. With other mods than last time everything is told anew, as some of it may be gone."""
@@ -135,6 +147,11 @@ class Mods:
             if image or game:                               # else it is looked for again at the next load
                 good["icon"] = f"mod-{guid}.png" if image else None
         with self.lock:
+            if game:
+                self.data["icon_search"] = ICON_SEARCH
+                self.retry_old_icons = False
+            elif self.retry_old_icons and not self.changed and any("icon" not in g for g in self.data["goods"].values()):
+                self.changed = time.monotonic() + RETRY_S
             text, used = json.dumps(self.data, ensure_ascii=False, separators=(",", ":")), {g.get("icon") for g in self.data["goods"].values()}
         for file in (self.own / "icons").glob("mod-*.png"):
             if file.name not in used:                       # of a mod that is gone

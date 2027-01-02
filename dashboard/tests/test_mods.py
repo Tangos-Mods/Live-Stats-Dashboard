@@ -123,6 +123,33 @@ class ModsTest(unittest.TestCase):
         self.mods.hear("G", PITCH)
         self.assertFalse(self.mods.changed)
 
+    def test_old_missing_icons_are_retried_with_relative_mod_folders(self):
+        game, log = self.folder / "game", self.folder / "mod-loader.log"
+        image = game / "mods/a/data/other/pitch.png"
+        image.parent.mkdir(parents=True)
+        Image.new("RGBA", (128, 128), "red").save(image)
+        log.write_text('] Search mods...\n] Load "A" a@1 (from "mods/a")\n', "utf-8")
+        old = {"mods": ["a@1"], "goods": {
+            "900201": {"name": "Pech", "path": PITCH[1], "icon": None},
+            "900202": {"name": "Teer", "path": "data/other/missing.png", "icon": None},
+            "900203": {"name": "Öl", "path": "data/other/oil.png", "icon": "mod-900203.png"},
+        }, "buildings": {}}
+        (self.folder / "own/mods.json").write_text(json.dumps(old), "utf-8")
+        (self.folder / "own/icons/mod-900203.png").write_bytes(b"existing")
+
+        known = self.start()
+        known.loaded(["a@1"])
+        self.assertTrue(known.changed)
+        known.settle([], None)                                             # the game is not known yet
+        self.assertGreater(known.changed, mods.time.monotonic() + 30)
+        known = self.start()
+        self.assertTrue(known.changed)
+        self.settle(known, mods.folders(log, game))
+        self.assertEqual(known.merged(GAME)["goods"]["900201"]["icon"], "mod-900201.png")
+        self.assertIsNone(known.merged(GAME)["goods"]["900202"]["icon"])
+        self.assertEqual((self.folder / "own/icons/mod-900203.png").read_bytes(), b"existing")
+        self.assertFalse(self.start().changed)
+
     def test_file_in_use(self):
         self.mods.hear("G", PITCH)
         with mock.patch.object(mods.os, "replace", side_effect=PermissionError):
@@ -185,13 +212,21 @@ class ModsTest(unittest.TestCase):
         """A text of a mod may stand in the log as well. A folder on another computer would send it the user's sign-in."""
         log = self.folder / "mod-loader.log"
         start, load = "[2026-12-26 23:21:31.811] [info] Search mods...\n", '[2026-12-26 23:21:31.812] [info] Load "{}" {} (from "{}")\n'
-        for name, version, folder in (("A", "a@1", "//203.0.113.5/share"), ("A", "a@1", r"\\203.0.113.5\share"), ("A", "a@1", r"\\?\C:\x"), ("A", "a@1", "mods/x"), ("A", "a@1", "C:/mods/../../x"),
+        for name, version, folder in (("A", "a@1", "//203.0.113.5/share"), ("A", "a@1", r"\\203.0.113.5\share"), ("A", "a@1", r"\\?\C:\x"), ("A", "a@1", "mods/../../x"), ("A", "a@1", "C:/mods/../../x"),
                                       ('x\n] Load "a" b@1 (from "//203.0.113.5/s")\n', "a@1", "C:/mods/a"), ('x\r] Load "a" b@1 (from "//203.0.113.5/s")\r', "a@1", "C:/mods/a"),
                                       ("A", '1 (from "//203.0.113.5/s")', "C:/mods/a")):
             with self.subTest(name=name, version=version, folder=folder):
                 log.write_text(start + load.format("Good", "good@1.0", "C:/mods/good") + load.format(name, version, folder), "utf-8")
                 self.assertEqual([f for f in mods.folders(log, Path("D:/Anno")) if f not in (Path("C:/mods/good"), Path("C:/mods/a"))], [])
                 self.assertIn(Path("C:/mods/good"), mods.folders(log, Path("D:/Anno")))
+
+    def test_relative_mod_folders_require_the_game_and_stay_inside_it(self):
+        log = self.folder / "mod-loader.log"
+        line = '] Load "X" x@1 (from "{}")\n'.format
+        log.write_text("] Search mods...\n" + "".join(map(line, ["mods/a", r"mods\b", "mods/../outside", "other/x"])), "utf-8")
+        game = Path("D:/Anno")
+        self.assertEqual(mods.folders(log, game), [game / "mods/b", game / "mods/a"])
+        self.assertEqual(mods.folders(log, None), [])
 
     def test_folders_where_the_game_is_anyway(self):
         """Documents may be on a server in the user's own network, and so may the game."""
